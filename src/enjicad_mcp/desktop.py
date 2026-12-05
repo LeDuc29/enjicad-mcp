@@ -80,7 +80,7 @@ def observe(hwnd):
 
 
 def inspect_pending(directory):
-    from autocad_mcp.ipc_protocol import PROTOCOL, cancellation_proof, paths, read_json
+    from enjicad_mcp.ipc_protocol import PROTOCOL, cancellation_proof, paths, read_json
 
     path = Path(directory) / "pcad-pending.json"
     if not path.exists():
@@ -109,8 +109,8 @@ def inspect_pending(directory):
 
 def diagnostics(directory, screenshot_path=None):
     """Recovery observation must not initialize or dispatch to AutoCAD."""
-    from autocad_mcp.backends.file_ipc import find_autocad_window
-    from autocad_mcp.evidence import screenshot_target, save_screenshot
+    from enjicad_mcp.backends.file_ipc import find_autocad_window
+    from enjicad_mcp.evidence import screenshot_target, save_screenshot
     import base64
     import io
     from PIL import ImageGrab
@@ -186,15 +186,15 @@ def main():
     parser.add_argument("--request", type=Path)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    from autocad_mcp.backends.file_ipc import find_autocad_window
-    from autocad_mcp.config import IPC_DIR
+    from enjicad_mcp.backends.file_ipc import find_autocad_window
+    from enjicad_mcp.config import IPC_DIR
 
     request = json.loads(args.request.read_text()) if args.request else {}
     hwnd = request.get("hwnd") or find_autocad_window()
     if args.operation == "observe":
         result = {"desktop": observe(hwnd), "ipc": inspect_pending(IPC_DIR)}
     elif args.operation == "screenshot":
-        from autocad_mcp.screenshot import Win32ScreenshotProvider
+        from enjicad_mcp.screenshot import Win32ScreenshotProvider
 
         if not args.output:
             parser.error("--output required")

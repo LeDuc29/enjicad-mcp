@@ -2,7 +2,7 @@ import math
 
 import pytest
 
-from autocad_mcp.revision import (
+from enjicad_mcp.revision import (
     RevisionError,
     cloud_covers_bounds,
     expected_state,

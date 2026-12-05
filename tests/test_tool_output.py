@@ -5,14 +5,14 @@ from pathlib import Path
 
 import pytest
 
-from autocad_mcp.backends.file_ipc import FileIPCBackend
-from autocad_mcp.config import LISP_DIR
+from enjicad_mcp.backends.file_ipc import FileIPCBackend
+from enjicad_mcp.config import LISP_DIR
 
 
 @pytest.mark.asyncio
 async def test_tools_do_not_emit_structured_output():
     """Union return types made FastMCP serialize results (incl. base64 images) a second time."""
-    from autocad_mcp.server import mcp
+    from enjicad_mcp.server import mcp
 
     tools = await mcp.list_tools()
     assert tools

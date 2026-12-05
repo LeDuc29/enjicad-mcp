@@ -5,11 +5,11 @@ import os
 from pathlib import Path
 import tempfile
 
-from autocad_mcp.backends.base import CommandResult
-from autocad_mcp.desktop import ipc_lease, inspect_pending
-from autocad_mcp.ipc_protocol import publish
-from autocad_mcp.revision import compile_call, unpack
-from autocad_mcp.worker import normalize_drawing
+from enjicad_mcp.backends.base import CommandResult
+from enjicad_mcp.desktop import ipc_lease, inspect_pending
+from enjicad_mcp.ipc_protocol import publish
+from enjicad_mcp.revision import compile_call, unpack
+from enjicad_mcp.worker import normalize_drawing
 
 FORMATS = {b"AC1024": 48, b"AC1027": 60, b"AC1032": 64}
 

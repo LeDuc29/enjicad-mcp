@@ -2,14 +2,14 @@
 
 from pathlib import Path
 
-from autocad_mcp.desktop import ipc_lease, inspect_pending
-from autocad_mcp.ipc_protocol import read_json
-from autocad_mcp.worker import discover, observe, prepare, request_stop
+from enjicad_mcp.desktop import ipc_lease, inspect_pending
+from enjicad_mcp.ipc_protocol import read_json
+from enjicad_mcp.worker import discover, observe, prepare, request_stop
 
 
 def bootstrap(session, lisp_dir, ipc_dir="C:/temp", build_hash=None):
-    from autocad_mcp.revision import literal
-    from autocad_mcp.build import LOADED
+    from enjicad_mcp.revision import literal
+    from enjicad_mcp.build import LOADED
 
     library = Path(lisp_dir).as_posix()
     return (

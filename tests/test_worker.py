@@ -6,10 +6,10 @@ import time
 
 import pytest
 
-from autocad_mcp.backends.file_ipc import FileIPCBackend
-from autocad_mcp.desktop import acknowledge, inspect_pending
-from autocad_mcp.ipc_protocol import paths, publish, read_json
-from autocad_mcp.worker import prepare, observe, preflight, request_stop, session_paths
+from enjicad_mcp.backends.file_ipc import FileIPCBackend
+from enjicad_mcp.desktop import acknowledge, inspect_pending
+from enjicad_mcp.ipc_protocol import paths, publish, read_json
+from enjicad_mcp.worker import prepare, observe, preflight, request_stop, session_paths
 
 DRAWING = "C:/qualification/copy.dwg"
 
@@ -147,7 +147,7 @@ async def test_missing_worker_does_not_publish_or_fall_back(tmp_path, monkeypatc
 
 
 async def test_worker_disappears_after_preflight_cancel_is_fenced(live, monkeypatch):
-    import autocad_mcp.backends.file_ipc as module
+    import enjicad_mcp.backends.file_ipc as module
 
     root, manifest, files, state = live
     monkeypatch.setattr(module, "PICKUP_TIMEOUT", 0.02)
@@ -187,7 +187,7 @@ async def test_result_before_idle_does_not_publish_next_request_early(live, monk
 
 
 def test_successor_preparation_does_not_replace_live_binding(live):
-    from autocad_mcp.worker import prepare_successor
+    from enjicad_mcp.worker import prepare_successor
 
     root, manifest, files, state = live
     successor = prepare_successor(root, manifest["session"], "C:/qualification/next.dwg")
@@ -198,7 +198,7 @@ def test_successor_preparation_does_not_replace_live_binding(live):
 
 
 def test_successor_refuses_pending_request(live):
-    from autocad_mcp.worker import prepare_successor
+    from enjicad_mcp.worker import prepare_successor
 
     root, manifest, files, state = live
     publish(root / "pcad-pending.json", {"request_id": "must preserve"})
@@ -207,7 +207,7 @@ def test_successor_refuses_pending_request(live):
 
 
 async def test_default_client_discovers_existing_worker_after_server_restart(live, monkeypatch):
-    from autocad_mcp.backends.base import CommandResult
+    from enjicad_mcp.backends.base import CommandResult
 
     root, manifest, files, state = live
     b = FileIPCBackend()
@@ -249,7 +249,7 @@ async def test_save_wrong_expected_source_is_rejected_before_intent(live):
 
 
 def test_lifecycle_prepare_is_file_only_and_preserves_fences(tmp_path):
-    from autocad_mcp.worker_control import control
+    from enjicad_mcp.worker_control import control
 
     result = control(tmp_path, "prepare", {"drawing": DRAWING}, "C:/tools/lisp-code")
     from pathlib import Path

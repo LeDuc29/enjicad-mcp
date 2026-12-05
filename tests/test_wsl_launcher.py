@@ -3,7 +3,12 @@ from pathlib import Path
 import subprocess
 from types import SimpleNamespace
 
+import sys
+
 import pytest
+
+# scripts/run-native-wsl.py runs on the Linux side of WSL (process groups, os.killpg).
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="WSL launcher is Linux-only")
 
 spec = importlib.util.spec_from_file_location(
     "wsl_launcher", Path(__file__).parents[1] / "scripts/run-native-wsl.py"

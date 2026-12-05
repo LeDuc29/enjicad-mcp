@@ -18,12 +18,12 @@ HWND = 77
 
 @pytest.fixture
 def job_env(tmp_path, monkeypatch):
-    import autocad_mcp.desktop as desktop
-    import autocad_mcp.launch_registry as registry
-    import autocad_mcp.native_job as job
-    import autocad_mcp.native_save as native_save
-    import autocad_mcp.worker as worker
-    from autocad_mcp.backends import file_ipc
+    import enjicad_mcp.desktop as desktop
+    import enjicad_mcp.launch_registry as registry
+    import enjicad_mcp.native_job as job
+    import enjicad_mcp.native_save as native_save
+    import enjicad_mcp.worker as worker
+    from enjicad_mcp.backends import file_ipc
 
     monkeypatch.setenv("AUTOCAD_MCP_LAUNCH_REGISTRY", str(tmp_path / "reg" / "launched-jobs.json"))
     live = {11: dict(pid=11, created="t0", image="C:/AutoCAD LT 2027/acadlt.exe")}
@@ -132,7 +132,7 @@ def test_stopped_worker_with_a_pending_request_refuses(job_env, where):
 
 
 def test_running_worker_saves_then_closes_as_before(job_env, monkeypatch):
-    from autocad_mcp import client
+    from enjicad_mcp import client
 
     job_env.heartbeat.update(state="idle", reason="")
     backend = types.SimpleNamespace(name="file_ipc", _ipc_dir=job_env.tmp_path, _hwnd=HWND,

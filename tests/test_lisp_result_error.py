@@ -5,12 +5,12 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from autocad_mcp.backends.base import CommandResult
-from autocad_mcp.client import LISP_RESULT_ERROR, lisp_result_failure
+from enjicad_mcp.backends.base import CommandResult
+from enjicad_mcp.client import LISP_RESULT_ERROR, lisp_result_failure
 
 
 async def _system(monkeypatch, result):
-    import autocad_mcp.server as server
+    import enjicad_mcp.server as server
 
     backend = type("Backend", (), {})()
     backend.execute_lisp = AsyncMock(return_value=result)

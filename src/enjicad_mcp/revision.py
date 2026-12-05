@@ -13,8 +13,8 @@ import math
 import re
 from pathlib import Path
 
-from autocad_mcp.backends.base import CommandResult
-from autocad_mcp.config import LISP_DIR
+from enjicad_mcp.backends.base import CommandResult
+from enjicad_mcp.config import LISP_DIR
 
 
 class RevisionError(ValueError):
@@ -331,7 +331,7 @@ async def execute(backend, operation, data):
     if backend.name != "file_ipc":
         return CommandResult(ok=False, error="NATIVE_BACKEND_REQUIRED")
     if operation in ('save','checkpoint') and getattr(backend, '_transport', None) == 'worker' and (operation=='checkpoint' or not data.get('path')):
-        from autocad_mcp.native_save import save_current
+        from enjicad_mcp.native_save import save_current
         return await save_current(backend, expected=data['drawing'], file_format=data.get('format'),
                                   copy_path=data['path'] if operation=='checkpoint' else None)
     if operation == 'save' and getattr(backend, '_transport', None) == 'worker':
@@ -353,7 +353,7 @@ def main():
     if args.operation == "compile":
         output = compile_call(data.pop("operation"), data, lisp_path=args.lisp_path)
     else:
-        from autocad_mcp.backends.file_ipc import FileIPCBackend
+        from enjicad_mcp.backends.file_ipc import FileIPCBackend
 
         async def run():
             backend = FileIPCBackend()

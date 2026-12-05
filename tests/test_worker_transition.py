@@ -1,10 +1,10 @@
 import pytest
 
-from autocad_mcp.backends.base import CommandResult
-from autocad_mcp.backends.file_ipc import FileIPCBackend
-from autocad_mcp.ipc_protocol import publish, read_json
-from autocad_mcp.worker import prepare, session_paths
-from autocad_mcp.worker_transition import transition_code, transition_locked
+from enjicad_mcp.backends.base import CommandResult
+from enjicad_mcp.backends.file_ipc import FileIPCBackend
+from enjicad_mcp.ipc_protocol import publish, read_json
+from enjicad_mcp.worker import prepare, session_paths
+from enjicad_mcp.worker_transition import transition_code, transition_locked
 
 
 @pytest.fixture
@@ -51,7 +51,7 @@ async def test_uncertain_handoff_fences_normal_requests(endpoint, monkeypatch):
 
 
 async def test_success_requires_old_stopped_new_identity_and_new_lock(endpoint, monkeypatch):
-    import autocad_mcp.worker_transition as module
+    import enjicad_mcp.worker_transition as module
 
     backend, manifest, files, state = endpoint
 

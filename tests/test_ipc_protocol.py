@@ -15,7 +15,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from autocad_mcp.backends.base import BackendCapabilities, CommandResult
+from enjicad_mcp.backends.base import BackendCapabilities, CommandResult
 
 
 # ---------------------------------------------------------------------------
@@ -396,14 +396,14 @@ class TestDispatchMapCoverage:
 
 class TestConfigurableTimeout:
     def test_default_timeout(self):
-        from autocad_mcp.config import IPC_TIMEOUT
+        from enjicad_mcp.config import IPC_TIMEOUT
         # Default should be 10.0 (unless overridden by env)
         assert isinstance(IPC_TIMEOUT, float)
         assert 1.0 <= IPC_TIMEOUT <= 300.0
 
     def test_timeout_used_by_file_ipc(self):
-        from autocad_mcp.backends.file_ipc import TIMEOUT
-        from autocad_mcp.config import IPC_TIMEOUT
+        from enjicad_mcp.backends.file_ipc import TIMEOUT
+        from enjicad_mcp.config import IPC_TIMEOUT
         assert TIMEOUT == IPC_TIMEOUT
 
 
@@ -447,9 +447,9 @@ class TestNewBackendDefaults:
 
     @pytest.mark.asyncio
     async def test_execute_lisp_default(self):
-        from autocad_mcp.backends.base import AutoCADBackend
+        from enjicad_mcp.backends.base import AutoCADBackend
         # Cannot instantiate ABC directly, use ezdxf backend instead
-        from autocad_mcp.backends.ezdxf_backend import EzdxfBackend
+        from enjicad_mcp.backends.ezdxf_backend import EzdxfBackend
         backend = EzdxfBackend()
         await backend.initialize()
         result = await backend.execute_lisp("(+ 1 2)")
@@ -458,7 +458,7 @@ class TestNewBackendDefaults:
 
     @pytest.mark.asyncio
     async def test_undo_default(self):
-        from autocad_mcp.backends.ezdxf_backend import EzdxfBackend
+        from enjicad_mcp.backends.ezdxf_backend import EzdxfBackend
         backend = EzdxfBackend()
         await backend.initialize()
         result = await backend.undo()
@@ -466,7 +466,7 @@ class TestNewBackendDefaults:
 
     @pytest.mark.asyncio
     async def test_redo_default(self):
-        from autocad_mcp.backends.ezdxf_backend import EzdxfBackend
+        from enjicad_mcp.backends.ezdxf_backend import EzdxfBackend
         backend = EzdxfBackend()
         await backend.initialize()
         result = await backend.redo()
@@ -475,7 +475,7 @@ class TestNewBackendDefaults:
     @pytest.mark.asyncio
     async def test_drawing_open_ezdxf(self):
         """ezdxf backend should support drawing_open for DXF files."""
-        from autocad_mcp.backends.ezdxf_backend import EzdxfBackend
+        from enjicad_mcp.backends.ezdxf_backend import EzdxfBackend
         backend = EzdxfBackend()
         await backend.initialize()
         # Save a DXF first, then open it

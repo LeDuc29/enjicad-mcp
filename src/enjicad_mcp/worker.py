@@ -12,8 +12,8 @@ import re
 import time
 import uuid
 
-from autocad_mcp.ipc_protocol import publish, read_json
-from autocad_mcp.build import LOADED
+from enjicad_mcp.ipc_protocol import publish, read_json
+from enjicad_mcp.build import LOADED
 
 
 def normalize_drawing(value: str) -> str:

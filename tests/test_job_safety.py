@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from autocad_mcp.backends.base import CommandResult
-from autocad_mcp.native_save import recovery_copy
-from autocad_mcp.revision import unpack
+from enjicad_mcp.backends.base import CommandResult
+from enjicad_mcp.native_save import recovery_copy
+from enjicad_mcp.revision import unpack
 
 
 def test_failure_payload_and_receipt_survive_tool_formatting():
@@ -53,11 +53,11 @@ def test_copy_race_never_overwrites_another_checkpoint(tmp_path, monkeypatch):
 
 
 def test_build_change_requires_restart_and_receipt_matches_exact_build(tmp_path, monkeypatch):
-    import autocad_mcp.build as module
+    import enjicad_mcp.build as module
 
-    (tmp_path / "src/autocad_mcp").mkdir(parents=True)
+    (tmp_path / "src/enjicad_mcp").mkdir(parents=True)
     (tmp_path / "lisp-code").mkdir()
-    code = tmp_path / "src/autocad_mcp/server.py"
+    code = tmp_path / "src/enjicad_mcp/server.py"
     code.write_text("first")
     first = module.manifest(tmp_path)
     code.write_text("second")
@@ -75,7 +75,7 @@ def test_build_change_requires_restart_and_receipt_matches_exact_build(tmp_path,
 
 
 def test_multiple_autocad_processes_require_explicit_pin(monkeypatch):
-    import autocad_mcp.backends.file_ipc as module
+    import enjicad_mcp.backends.file_ipc as module
 
     monkeypatch.setattr(sys, "platform", "win32")
     gui = types.SimpleNamespace(
@@ -97,8 +97,8 @@ def test_multiple_autocad_processes_require_explicit_pin(monkeypatch):
 
 
 def test_job_selection_rejects_wrong_directory_build_or_process(tmp_path):
-    from autocad_mcp.native_job import read_job
-    from autocad_mcp.build import LOADED
+    from enjicad_mcp.native_job import read_job
+    from enjicad_mcp.build import LOADED
 
     path = tmp_path / "job.json"
     record = dict(ipc_dir=str(tmp_path), build=LOADED, pid=123, drawing="C:/work/a.dwg")
@@ -115,7 +115,7 @@ def test_job_selection_rejects_wrong_directory_build_or_process(tmp_path):
 
 
 def test_job_busy_file_fails_before_creating_intent_or_starting_process(tmp_path, monkeypatch):
-    import autocad_mcp.native_job as module
+    import enjicad_mcp.native_job as module
     from contextlib import contextmanager
 
     exe = tmp_path / "acadlt.exe"
@@ -137,7 +137,7 @@ def test_job_busy_file_fails_before_creating_intent_or_starting_process(tmp_path
 def test_independent_launcher_uses_local_wmi_with_supported_startup_properties(
     monkeypatch, tmp_path
 ):
-    from autocad_mcp.native_job import start_independent_process
+    from enjicad_mcp.native_job import start_independent_process
     import subprocess
 
     values = {}

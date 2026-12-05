@@ -1,7 +1,7 @@
 """Start an isolated, document-bound AutoCAD LT job using its native /b startup.
 
 No keyboard automation, no document switching, no second launch on timeout.
-Run on Windows: python -m autocad_mcp.native_job request.json
+Run on Windows: python -m enjicad_mcp.native_job request.json
 """
 
 import argparse
@@ -11,12 +11,12 @@ from pathlib import Path
 import subprocess
 import sys
 
-from autocad_mcp.build import LOADED, require_unchanged
-from autocad_mcp.config import LISP_DIR
-from autocad_mcp.ipc_protocol import publish
-from autocad_mcp.native_save import fingerprint, FORMATS
-from autocad_mcp.worker import normalize_drawing
-from autocad_mcp.worker_control import control
+from enjicad_mcp.build import LOADED, require_unchanged
+from enjicad_mcp.config import LISP_DIR
+from enjicad_mcp.ipc_protocol import publish
+from enjicad_mcp.native_save import fingerprint, FORMATS
+from enjicad_mcp.worker import normalize_drawing
+from enjicad_mcp.worker_control import control
 
 
 def start_independent_process(argv, directory):
@@ -114,7 +114,7 @@ def default_ipc_dir(drawing):
     import os
     import re
     import time
-    from autocad_mcp.config import IPC_DIR
+    from enjicad_mcp.config import IPC_DIR
 
     stem = re.sub(r"[^A-Za-z0-9_-]+", "-", Path(drawing.replace("\\", "/")).stem)[:40] or "drawing"
     return Path(IPC_DIR) / "acad-jobs" / f"{time.strftime('%Y%m%dT%H%M%S')}-{os.getpid()}-{stem}"
@@ -208,7 +208,7 @@ def launch(drawing, directory=None, executable=None, template=None):
     if created:
         record["created_from_template"] = created
     try:
-        from autocad_mcp import launch_registry
+        from enjicad_mcp import launch_registry
 
         record["owned"] = launch_registry.record_launch(
             record, launch_registry.process_identity(pid)
@@ -253,10 +253,10 @@ async def manage(data):
     import asyncio
     import os
     import time
-    from autocad_mcp import client, config
-    from autocad_mcp.backends import file_ipc
-    from autocad_mcp.desktop import inspect_pending, ipc_lease, observe as desktop_observe
-    from autocad_mcp.worker import discover, observe, request_stop
+    from enjicad_mcp import client, config
+    from enjicad_mcp.backends import file_ipc
+    from enjicad_mcp.desktop import inspect_pending, ipc_lease, observe as desktop_observe
+    from enjicad_mcp.worker import discover, observe, request_stop
 
     require_unchanged()
     action = data.get("action", "observe")
@@ -270,7 +270,7 @@ async def manage(data):
     if action == "open":
         return await open_job(data)
     if action == "list":
-        from autocad_mcp import launch_registry
+        from enjicad_mcp import launch_registry
 
         return dict(ok=True, payload=dict(instances=launch_registry.instances()))
     record = read_job(data["path"])
@@ -331,8 +331,8 @@ async def manage(data):
         import win32api
         import win32event
         import win32con
-        from autocad_mcp.native_save import save_current
-        from autocad_mcp import launch_registry
+        from enjicad_mcp.native_save import save_current
+        from enjicad_mcp import launch_registry
 
         launch_registry.owned(record)  # never a process this server did not launch
         exit_wait_s = max(1.0, min(300.0, float(data.get("exit_wait_s", CLOSE_EXIT_WAIT_S))))
@@ -423,7 +423,7 @@ async def manage(data):
 
 
 def _closed(record, directory, state):
-    from autocad_mcp import launch_registry
+    from enjicad_mcp import launch_registry
 
     record["state"] = state
     publish(directory / "job.json", record)
@@ -434,7 +434,7 @@ def _closed(record, directory, state):
 
 def _drop_backend(directory):
     """Detach the server's backend only when it is bound to this job; another job stays attached."""
-    from autocad_mcp import client
+    from enjicad_mcp import client
 
     backend = client._backend
     if backend is not None and getattr(backend, "_ipc_dir", None) == Path(directory):
@@ -456,7 +456,7 @@ def stopped_clean_basis(record, state, directory):
     `state` is the worker heartbeat `job observe` reports; the pending request is read with the
     same inspect_pending. Nothing is assumed: a missing or non-integer reading refuses.
     """
-    from autocad_mcp.desktop import inspect_pending
+    from enjicad_mcp.desktop import inspect_pending
 
     try:
         ipc = inspect_pending(directory)
@@ -519,10 +519,10 @@ async def open_job(data):
     A startup that outlasts the wait is reported with its job path; it is never relaunched."""
     import asyncio
     import time
-    from autocad_mcp import client
-    from autocad_mcp.backends import file_ipc
-    from autocad_mcp.desktop import observe as desktop_observe
-    from autocad_mcp.worker import observe
+    from enjicad_mcp import client
+    from enjicad_mcp.backends import file_ipc
+    from enjicad_mcp.desktop import observe as desktop_observe
+    from enjicad_mcp.worker import observe
 
     record = launch(
         data["drawing"], data.get("ipc_dir"), data.get("executable"), data.get("template")

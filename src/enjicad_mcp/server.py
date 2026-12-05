@@ -1,4 +1,4 @@
-"""AutoCAD MCP Server v3.1 — 8 consolidated tools with operation dispatch.
+"""enjiCAD MCP Server — 8 consolidated tools with operation dispatch.
 
 Tools: drawing, entity, layer, block, annotation, pid, view, system
 """
@@ -8,8 +8,8 @@ from __future__ import annotations
 import structlog
 from mcp.server.fastmcp import FastMCP
 
-from autocad_mcp import __version__
-from autocad_mcp.client import (
+from enjicad_mcp import __version__
+from enjicad_mcp.client import (
     _json,
     _safe,
     add_screenshot_if_available,
@@ -23,7 +23,18 @@ ToolResult = str | list
 
 log = structlog.get_logger()
 
-mcp = FastMCP("autocad-mcp")
+mcp = FastMCP(
+    "enjicad-mcp",
+    instructions=(
+        "Drives a running enjiCAD (or AutoCAD) on Windows: keep the CAD open with a drawing, "
+        "no dialog open and no command running. Coordinates are drawing units (see INSUNITS). "
+        "drawing.create opens a NEW drawing tab; drawing.clear erases the active drawing, so "
+        "only use it when the user asked. Entity handles returned by create operations are the "
+        "entity_id for later get/modify/erase calls. If no CAD is running the server falls back "
+        "to headless ezdxf (DXF files only)."
+    ),
+)
+mcp._mcp_server.version = __version__  # report our version, not the mcp library's
 
 
 # ==========================================================================
@@ -31,7 +42,7 @@ mcp = FastMCP("autocad-mcp")
 # ==========================================================================
 
 
-@mcp.tool(annotations={"title": "AutoCAD Drawing Operations", "readOnlyHint": False}, structured_output=False)
+@mcp.tool(annotations={"title": "enjiCAD Drawing Operations", "readOnlyHint": False}, structured_output=False)
 @_safe("drawing")
 async def drawing(
     operation: str,
@@ -41,7 +52,8 @@ async def drawing(
     """Drawing file management.
 
     Operations:
-      create     — Create a new empty drawing. data: {name?}
+      create     — Open a NEW empty drawing tab (enjiCAD/COM). Never touches the current drawing.
+      clear      — DESTRUCTIVE: erase every entity in the ACTIVE drawing and purge it.
       open       — Open an existing drawing. data: {path}
       info       — Get drawing extents, entity count, layers, blocks.
       save       — Save current drawing. data: {path?} (saves to path if given, else QSAVE)
@@ -57,6 +69,9 @@ async def drawing(
 
     if operation == "create":
         result = await backend.drawing_create(data.get("name"))
+    elif operation == "clear":
+        clear = getattr(backend, "drawing_clear", None)
+        result = await (clear() if clear else backend.drawing_create(data.get("name")))
     elif operation == "info":
         result = await backend.drawing_info()
     elif operation == "save":
@@ -86,7 +101,7 @@ async def drawing(
 # ==========================================================================
 
 
-@mcp.tool(annotations={"title": "AutoCAD Entity Operations", "readOnlyHint": False}, structured_output=False)
+@mcp.tool(annotations={"title": "enjiCAD Entity Operations", "readOnlyHint": False}, structured_output=False)
 @_safe("entity")
 async def entity(
     operation: str,
@@ -196,7 +211,7 @@ async def entity(
 # ==========================================================================
 
 
-@mcp.tool(annotations={"title": "AutoCAD Layer Operations", "readOnlyHint": False}, structured_output=False)
+@mcp.tool(annotations={"title": "enjiCAD Layer Operations", "readOnlyHint": False}, structured_output=False)
 @_safe("layer")
 async def layer(
     operation: str,
@@ -245,7 +260,7 @@ async def layer(
 # ==========================================================================
 
 
-@mcp.tool(annotations={"title": "AutoCAD Block Operations", "readOnlyHint": False}, structured_output=False)
+@mcp.tool(annotations={"title": "enjiCAD Block Operations", "readOnlyHint": False}, structured_output=False)
 @_safe("block")
 async def block(
     operation: str,
@@ -294,7 +309,7 @@ async def block(
 # ==========================================================================
 
 
-@mcp.tool(annotations={"title": "AutoCAD Annotation Operations", "readOnlyHint": False}, structured_output=False)
+@mcp.tool(annotations={"title": "enjiCAD Annotation Operations", "readOnlyHint": False}, structured_output=False)
 @_safe("annotation")
 async def annotation(
     operation: str,
@@ -424,7 +439,7 @@ async def pid(
 # ==========================================================================
 
 
-@mcp.tool(annotations={"title": "AutoCAD View Operations", "readOnlyHint": True}, structured_output=False)
+@mcp.tool(annotations={"title": "enjiCAD View Operations", "readOnlyHint": True}, structured_output=False)
 @_safe("view")
 async def view(
     operation: str,
@@ -456,7 +471,7 @@ async def view(
         result = await backend.zoom_window(x1, y1, x2, y2)
         return _json(result.to_dict())
     elif operation == "get_screenshot":
-        from autocad_mcp.evidence import screenshot_target, save_screenshot
+        from enjicad_mcp.evidence import screenshot_target, save_screenshot
         screenshot_path = (data or {}).get("screenshot_path")
         if screenshot_path:
             screenshot_target(screenshot_path)
@@ -486,14 +501,14 @@ def _launched_jobs():
     if sys.platform != "win32":
         return []
     try:
-        from autocad_mcp.launch_registry import instances
+        from enjicad_mcp.launch_registry import instances
 
         return instances()
     except Exception as e:
         return {"error": str(e)}
 
 
-@mcp.tool(annotations={"title": "AutoCAD MCP System", "readOnlyHint": True}, structured_output=False)
+@mcp.tool(annotations={"title": "enjiCAD MCP System", "readOnlyHint": True}, structured_output=False)
 @_safe("system")
 async def system(
     operation: str,
@@ -529,7 +544,7 @@ async def system(
     data = data or {}
 
     if operation == "job":
-        from autocad_mcp.native_job import manage
+        from enjicad_mcp.native_job import manage
         return _json(await manage(data))
     elif operation == "status" or operation == "get_backend":
         launched = _launched_jobs() if operation == "status" else None
@@ -553,7 +568,7 @@ async def system(
     elif operation == "runtime":
         import os
         import sys
-        from autocad_mcp.build import LOADED, manifest, qualification
+        from enjicad_mcp.build import LOADED, manifest, qualification
 
         return _json(
             {
@@ -573,14 +588,14 @@ async def system(
         )
     elif operation == "init":
         # Force re-initialization
-        from autocad_mcp import client
+        from enjicad_mcp import client
         client._backend = None
         backend = await get_backend()
         result = await backend.status()
         return _json(result.to_dict())
     elif operation == "revision":
-        from autocad_mcp.revision import execute
-        from autocad_mcp.evidence import screenshot_target
+        from enjicad_mcp.revision import execute
+        from enjicad_mcp.evidence import screenshot_target
         data = dict(data)
         screenshot_path = data.pop("screenshot_path", None)
         if screenshot_path:
@@ -589,8 +604,8 @@ async def system(
         result = await execute(backend, data.pop("action"), data)
         return await add_screenshot_if_available(result, include_screenshot, screenshot_path)
     elif operation == "worker":
-        from autocad_mcp.worker_control import control
-        from autocad_mcp.config import detect_backend, IPC_DIR, LISP_DIR
+        from enjicad_mcp.worker_control import control
+        from enjicad_mcp.config import detect_backend, IPC_DIR, LISP_DIR
         if detect_backend() != 'file_ipc':
             return _json({'ok':False,'error':'NATIVE_BACKEND_REQUIRED'})
         if data.get('action') == 'renew':
@@ -599,19 +614,19 @@ async def system(
             return _json(result.to_dict())
         return _json({'ok':True,'payload':control(IPC_DIR, data.get('action','observe'), data, LISP_DIR)})
     elif operation == "desktop":
-        from autocad_mcp.desktop import diagnostics
-        from autocad_mcp.config import detect_backend, IPC_DIR
+        from enjicad_mcp.desktop import diagnostics
+        from enjicad_mcp.config import detect_backend, IPC_DIR
         if detect_backend() != "file_ipc":
             return _json({"ok": False, "error": "NATIVE_BACKEND_REQUIRED"})
         return _json(diagnostics(IPC_DIR, data.get("screenshot_path")))
     elif operation == "acknowledge":
-        from autocad_mcp.desktop import acknowledge
-        from autocad_mcp.config import detect_backend, IPC_DIR
+        from enjicad_mcp.desktop import acknowledge
+        from enjicad_mcp.config import detect_backend, IPC_DIR
         if detect_backend() != "file_ipc":
             return _json({"ok": False, "error": "NATIVE_BACKEND_REQUIRED"})
         return _json(acknowledge(IPC_DIR, data["request_id"]))
     elif operation == "execute_lisp":
-        from autocad_mcp.evidence import screenshot_target
+        from enjicad_mcp.evidence import screenshot_target
         screenshot_path = data.get("screenshot_path")
         if screenshot_path:
             screenshot_target(screenshot_path)
@@ -651,5 +666,5 @@ def main():
         ],
     )
 
-    log.info("autocad_mcp_starting", version=__version__)
+    log.info("enjicad_mcp_starting", version=__version__)
     mcp.run(transport="stdio")

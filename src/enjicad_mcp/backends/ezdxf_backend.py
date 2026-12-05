@@ -7,13 +7,13 @@ import math
 import ezdxf
 import structlog
 
-from autocad_mcp.backends.base import AutoCADBackend, BackendCapabilities, CommandResult
-from autocad_mcp.backends.entity_geometry import (
+from enjicad_mcp.backends.base import AutoCADBackend, BackendCapabilities, CommandResult
+from enjicad_mcp.backends.entity_geometry import (
     hatch_geometry,
     polyline3d_length,
     polyline_length_area,
 )
-from autocad_mcp.screenshot import MatplotlibScreenshotProvider
+from enjicad_mcp.screenshot import MatplotlibScreenshotProvider
 
 log = structlog.get_logger()
 
@@ -501,9 +501,25 @@ class EzdxfBackend(AutoCADBackend):
             return CommandResult(ok=False, error=str(ex))
 
     async def block_define(self, name, entities) -> CommandResult:
+        if name in self._doc.blocks:
+            self._doc.blocks.delete_block(name, safe=False)
         block = self._doc.blocks.new(name=name)
         for ent_def in entities:
-            etype = ent_def.get("type", "LINE")
+            etype = str(ent_def.get("type", "LINE")).upper()
+            attribs = {"layer": ent_def.get("layer", "0")}
+            if etype == "ARC":
+                block.add_arc((ent_def.get("cx", 0), ent_def.get("cy", 0)), ent_def.get("radius", 1),
+                              ent_def.get("start_angle", 0), ent_def.get("end_angle", 90), dxfattribs=attribs)
+                continue
+            if etype in ("POLYLINE", "LWPOLYLINE"):
+                block.add_lwpolyline([tuple(p[:2]) for p in ent_def.get("points", [])],
+                                     close=bool(ent_def.get("closed")), dxfattribs=attribs)
+                continue
+            if etype == "TEXT":
+                block.add_text(str(ent_def.get("text", "")), dxfattribs={
+                    **attribs, "insert": (ent_def.get("x", 0), ent_def.get("y", 0)),
+                    "height": ent_def.get("height", 2.5)})
+                continue
             if etype == "LINE":
                 block.add_line(
                     (ent_def.get("x1", 0), ent_def.get("y1", 0)),
@@ -633,7 +649,7 @@ class EzdxfBackend(AutoCADBackend):
 
     async def pid_list_symbols(self, category) -> CommandResult:
         """List CTO symbols from disk or built-in catalog."""
-        from autocad_mcp.pid.cto_library import list_symbols
+        from enjicad_mcp.pid.cto_library import list_symbols
         symbols = list_symbols(category)
         return CommandResult(ok=True, payload={"category": category, "symbols": symbols, "count": len(symbols)})
 

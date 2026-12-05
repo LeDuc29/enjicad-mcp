@@ -7,17 +7,17 @@ from pathlib import Path
 import time
 import uuid
 
-from autocad_mcp.backends.base import CommandResult
-from autocad_mcp.ipc_protocol import publish
-from autocad_mcp.revision import literal
-from autocad_mcp.worker import (
+from enjicad_mcp.backends.base import CommandResult
+from enjicad_mcp.ipc_protocol import publish
+from enjicad_mcp.revision import literal
+from enjicad_mcp.worker import (
     normalize_drawing,
     observe,
     prepare_successor,
     preflight,
     request_stop,
 )
-from autocad_mcp.worker_control import bootstrap
+from enjicad_mcp.worker_control import bootstrap
 
 
 def transition_code(mode, destination, successor, lisp_dir, file_format=64, ipc_dir="C:/temp"):
@@ -55,7 +55,7 @@ def transition_code(mode, destination, successor, lisp_dir, file_format=64, ipc_
 
 async def transition_locked(backend, mode, destination, *, file_format=64, timeout=20):
     """Caller holds both backend and OS locks and has verified no pending intent."""
-    from autocad_mcp.config import LISP_DIR
+    from enjicad_mcp.config import LISP_DIR
 
     destination = normalize_drawing(destination)
     if mode != "save" or file_format not in (48, 60, 64):

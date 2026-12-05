@@ -14,7 +14,7 @@ from pathlib import Path
 import sys
 import time
 
-from autocad_mcp.ipc_protocol import publish, read_json
+from enjicad_mcp.ipc_protocol import publish, read_json
 
 OWNED_CLOSE_RULE = (
     "close acts only on a PID this server launched and recorded, whose live process keeps the "
@@ -27,7 +27,7 @@ def registry_path() -> Path:
     if override:
         return Path(override)
     base = os.environ.get("LOCALAPPDATA") or str(Path.home())
-    return Path(base) / "autocad-mcp" / "launched-jobs.json"
+    return Path(base) / "enjicad-mcp" / "launched-jobs.json"
 
 
 def process_identity(pid: int) -> dict | None:
@@ -66,7 +66,7 @@ def _same_dir(a, b) -> bool:
 
 @contextmanager
 def _lease(timeout_s: float = 10.0):
-    from autocad_mcp.desktop import ipc_lease
+    from enjicad_mcp.desktop import ipc_lease
 
     deadline = time.monotonic() + timeout_s
     while True:

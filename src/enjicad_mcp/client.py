@@ -10,8 +10,8 @@ from typing import Any
 import structlog
 from mcp.types import ImageContent, TextContent
 
-from autocad_mcp.backends.base import AutoCADBackend, CommandResult
-from autocad_mcp.config import ONLY_TEXT_FEEDBACK, detect_backend
+from enjicad_mcp.backends.base import AutoCADBackend, CommandResult
+from enjicad_mcp.config import ONLY_TEXT_FEEDBACK, detect_backend
 
 log = structlog.get_logger()
 
@@ -41,11 +41,12 @@ async def get_backend() -> AutoCADBackend:
         backend_name = detect_backend()
 
         if backend_name == "file_ipc":
-            from autocad_mcp.backends.file_ipc import FileIPCBackend
+            from enjicad_mcp.backends.file_ipc import FileIPCBackend
+            from enjicad_mcp.config import IPC_TRANSPORT
 
-            backend = FileIPCBackend()
+            backend = FileIPCBackend(transport=IPC_TRANSPORT)
         else:
-            from autocad_mcp.backends.ezdxf_backend import EzdxfBackend
+            from enjicad_mcp.backends.ezdxf_backend import EzdxfBackend
 
             backend = EzdxfBackend()
 
@@ -191,7 +192,7 @@ async def add_screenshot_if_available(
         if not screenshot_result.ok or not screenshot_result.payload:
             raise RuntimeError(screenshot_result.error or "SCREENSHOT_FAILED")
         if screenshot_path:
-            from autocad_mcp.evidence import save_screenshot
+            from enjicad_mcp.evidence import save_screenshot
             value["screenshot"] = save_screenshot(screenshot_result.payload, screenshot_path)
         if include_screenshot and not ONLY_TEXT_FEEDBACK:
             return [TextContent(type="text", text=_json(value)),

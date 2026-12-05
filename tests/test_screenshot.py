@@ -6,7 +6,7 @@ import io
 import ezdxf
 import pytest
 
-from autocad_mcp.screenshot import MatplotlibScreenshotProvider, NullScreenshotProvider
+from enjicad_mcp.screenshot import MatplotlibScreenshotProvider, NullScreenshotProvider
 
 
 # ---------------------------------------------------------------------------

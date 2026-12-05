@@ -2,7 +2,7 @@ import math
 
 import pytest
 
-from autocad_mcp.revision import RevisionError, compile_call, normalize_ops
+from enjicad_mcp.revision import RevisionError, compile_call, normalize_ops
 
 
 def operation():

@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def manifest(root=ROOT):
-    paths = sorted((root / "src/autocad_mcp").rglob("*.py")) + sorted(
+    paths = sorted((root / "src/enjicad_mcp").rglob("*.py")) + sorted(
         (root / "lisp-code").glob("*.lsp")
     )
     files = {

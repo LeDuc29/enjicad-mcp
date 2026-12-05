@@ -6,10 +6,12 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12"]
+        os: [windows-latest, ubuntu-latest]
+        python-version: ["3.10", "3.12"]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.2.0
@@ -18,3 +20,7 @@ jobs:
       - run: uv sync --group dev
       - run: uv run ruff check src/
       - run: uv run pytest -q
+      - name: Wheel bundles the AutoLISP dispatcher
+        run: |
+          uv build
+          uv run python -c "import glob, zipfile; n = zipfile.ZipFile(glob.glob('dist/*.whl')[0]).namelist(); assert 'enjicad_mcp/lisp-code/mcp_dispatch.lsp' in n, n"

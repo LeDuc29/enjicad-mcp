@@ -16,12 +16,13 @@ from pathlib import Path
 
 import structlog
 
-from autocad_mcp.backends.base import AutoCADBackend, BackendCapabilities, CommandResult
-from autocad_mcp.desktop import ipc_lease, inspect_pending
-from autocad_mcp.config import AUTOLOAD_DISPATCHER, IPC_DIR, IPC_LONG_TIMEOUT, IPC_TIMEOUT, LISP_DIR
-from autocad_mcp.ipc_protocol import PROTOCOL, cancel_unclaimed, paths, publish, read_json
-from autocad_mcp.native_input import post_expression
-from autocad_mcp.build import LOADED, require_unchanged, qualification
+from enjicad_mcp.backends.base import AutoCADBackend, BackendCapabilities, CommandResult
+from enjicad_mcp.desktop import ipc_lease, inspect_pending
+from enjicad_mcp.config import CAD_FRAME_CLASS_PREFIXES, has_open_document, is_cad_title
+from enjicad_mcp.config import AUTOLOAD_DISPATCHER, IPC_DIR, IPC_LONG_TIMEOUT, IPC_TIMEOUT, LISP_DIR
+from enjicad_mcp.ipc_protocol import PROTOCOL, cancel_unclaimed, paths, publish, read_json
+from enjicad_mcp.native_input import post_expression
+from enjicad_mcp.build import LOADED, require_unchanged, qualification
 
 log = structlog.get_logger()
 
@@ -48,8 +49,8 @@ def find_autocad_window(pid: int | None = None) -> int | None:
         def callback(hwnd, result):
             if win32gui.IsWindowVisible(hwnd):
                 text = win32gui.GetWindowText(hwnd).lower()
-                if ("autocad" in text and ("drawing" in text or ".dwg" in text)
-                        and win32gui.GetClassName(hwnd).startswith('AfxMDIFrame')
+                if (is_cad_title(text) and has_open_document(text)
+                        and win32gui.GetClassName(hwnd).startswith(CAD_FRAME_CLASS_PREFIXES)
                         and (not pin or win32process.GetWindowThreadProcessId(hwnd)[1] == int(pin))):
                     result.append(hwnd)
             return True
@@ -66,7 +67,7 @@ class FileIPCBackend(AutoCADBackend):
     """File-based IPC with AutoCAD LT via mcp_dispatch.lsp."""
 
     def __init__(self, *, worker_session: str | None = None, transport: str = 'worker'):
-        if transport not in ('worker', 'legacy') or (worker_session and transport != 'worker'):
+        if transport not in ('worker', 'legacy', 'com') or (worker_session and transport != 'worker'):
             raise ValueError('INVALID_IPC_TRANSPORT')
         self._hwnd: int | None = None
         self._ipc_dir = Path(IPC_DIR)
@@ -77,7 +78,7 @@ class FileIPCBackend(AutoCADBackend):
         self._transport = transport
 
     async def _worker_ready(self):
-        from autocad_mcp.worker import discover, wait_ready
+        from enjicad_mcp.worker import discover, wait_ready
         require_unchanged()
         if not self._worker_session:
             self._worker_session = discover(self._ipc_dir)
@@ -114,7 +115,7 @@ class FileIPCBackend(AutoCADBackend):
 
         # Set up screenshot provider
         try:
-            from autocad_mcp.screenshot import Win32ScreenshotProvider
+            from enjicad_mcp.screenshot import Win32ScreenshotProvider
 
             self._screenshot_provider = Win32ScreenshotProvider(self._hwnd)
         except Exception:
@@ -147,14 +148,14 @@ class FileIPCBackend(AutoCADBackend):
             "ipc_dir": str(self._ipc_dir),
             "ipc_protocol": PROTOCOL,
             "automatic_replay": False,
-            "input_transport": "native_queue_worker" if self._transport == 'worker' else "legacy_postmessage",
+            "input_transport": "native_queue_worker" if self._transport == 'worker' else ("com_sendcommand" if self._transport == "com" else "legacy_postmessage"),
             "worker_session": self._worker_session,
             "loaded_build": LOADED['sha256'],
             "native_qualification": qualification(),
             "capabilities": {k: v for k, v in self.capabilities.__dict__.items()},
         }
         if self._worker_session:
-            from autocad_mcp.worker import observe
+            from enjicad_mcp.worker import observe
             info['worker'] = observe(self._ipc_dir, self._worker_session)
         return CommandResult(ok=True, payload=info)
 
@@ -186,8 +187,8 @@ class FileIPCBackend(AutoCADBackend):
             return CommandResult(ok=False, error='WORKER_OPEN_NOT_QUALIFIED; stop and bootstrap explicitly in the intended document')
         if self._transport != 'worker':
             return CommandResult(ok=False, error='NATIVE_WORKER_REQUIRED')
-        from autocad_mcp.worker import normalize_drawing
-        from autocad_mcp.worker_transition import transition_locked
+        from enjicad_mcp.worker import normalize_drawing
+        from enjicad_mcp.worker_transition import transition_locked
         async with self._lock:
             try:
                 with ipc_lease(self._ipc_dir):
@@ -227,7 +228,7 @@ class FileIPCBackend(AutoCADBackend):
             "ts": time.time(),
         }
         if self._worker_session:
-            from autocad_mcp.worker import normalize_drawing
+            from enjicad_mcp.worker import normalize_drawing
             payload.update(worker_session=self._worker_session,
                            expected_drawing=normalize_drawing(self._worker_state['drawing']))
         publish(pending_file, payload)
@@ -328,6 +329,9 @@ class FileIPCBackend(AutoCADBackend):
         return self._post_text(expression)
 
     def _post_text(self, text: str):
+        if self._transport == 'com':
+            from enjicad_mcp.native_input import send_command_com
+            return send_command_com(self._hwnd, text)
         return post_expression(self._hwnd, text)
 
     def _cleanup_stale_files(self):
@@ -342,7 +346,7 @@ class FileIPCBackend(AutoCADBackend):
     async def drawing_save(self, path: str | None = None) -> CommandResult:
         if self._transport == 'worker':
             if path is None:
-                from autocad_mcp.native_save import save_current
+                from enjicad_mcp.native_save import save_current
                 return await save_current(self)
             return await self.worker_transition('save', path)
         return await self._dispatch("drawing-save", {"path": path})
@@ -352,8 +356,37 @@ class FileIPCBackend(AutoCADBackend):
             return CommandResult(ok=False, error='WORKER_DXF_TRANSITION_NOT_QUALIFIED')
         return await self._dispatch("drawing-save-as-dxf", {"path": path})
 
+    async def _com_document_op(self, op) -> CommandResult:
+        """Run a document-level COM operation (new/open) under the IPC lock."""
+        from enjicad_mcp.native_input import run_com
+
+        async with self._lock:
+            try:
+                with ipc_lease(self._ipc_dir):
+                    if inspect_pending(self._ipc_dir)["pending"]:
+                        return CommandResult(ok=False, error="IPC_UNCERTAIN_RECONCILE_REQUIRED")
+                    payload = await asyncio.to_thread(run_com, op, LONG_TIMEOUT)
+                    return CommandResult(ok=True, payload=payload)
+            except RuntimeError as exc:
+                return CommandResult(ok=False, error=str(exc))
+
     async def drawing_create(self, name: str | None = None) -> CommandResult:
-        return await self._dispatch("drawing-create", {"name": name})
+        """New document. Over COM this adds a real document tab (the dispatcher is
+        loaded into it automatically on the next request). The legacy keyboard
+        transport cannot switch documents, so it falls back to drawing_clear."""
+        if self._transport != 'com':
+            return await self.drawing_clear()
+
+        def op(app):
+            doc = app.Documents.Add()
+            doc.Activate()
+            return {"drawing": str(doc.Name), "new_document": True}
+
+        return await self._com_document_op(op)
+
+    async def drawing_clear(self) -> CommandResult:
+        """Erase every entity in the ACTIVE drawing and purge it (destructive)."""
+        return await self._dispatch("drawing-create", {})
 
     async def drawing_purge(self) -> CommandResult:
         return await self._dispatch("drawing-purge", {})
@@ -373,6 +406,21 @@ class FileIPCBackend(AutoCADBackend):
     async def drawing_open(self, path: str) -> CommandResult:
         if self._transport == 'worker':
             return await self.worker_transition('open', path)
+        if self._transport == 'com':
+            full = os.path.abspath(path)
+            if not os.path.isfile(full):
+                return CommandResult(ok=False, error=f"File not found: {full}")
+
+            def op(app):
+                for doc in app.Documents:  # already open: just switch to it
+                    if os.path.normcase(str(doc.FullName)) == os.path.normcase(full):
+                        doc.Activate()
+                        return {"drawing": str(doc.Name), "path": full, "already_open": True}
+                doc = app.Documents.Open(full)
+                doc.Activate()
+                return {"drawing": str(doc.Name), "path": full, "already_open": False}
+
+            return await self._com_document_op(op)
         return await self._dispatch("drawing-open", {"path": path})
 
     # --- Undo / Redo ---
@@ -390,7 +438,7 @@ class FileIPCBackend(AutoCADBackend):
 
         File persists for session; cleaned up by _cleanup_stale_files().
         """
-        from autocad_mcp.lisp_preflight import LispPreflightError, validate
+        from enjicad_mcp.lisp_preflight import LispPreflightError, validate
 
         try:
             validate(code)
@@ -515,7 +563,18 @@ class FileIPCBackend(AutoCADBackend):
         return await self._dispatch("block-update-attribute", {"entity_id": entity_id, "tag": tag, "value": value})
 
     async def block_define(self, name, entities) -> CommandResult:
-        return await self._dispatch("block-define", {"name": name, "entities": entities})
+        from enjicad_mcp.block_builder import BlockDefinitionError, build_block_lisp
+
+        try:
+            code = build_block_lisp(name, entities or [])
+        except BlockDefinitionError as exc:
+            return CommandResult(ok=False, error=f"block.define: {exc}")
+        result = await self.execute_lisp(code)
+        if not result.ok:
+            return result
+        if str(result.payload).strip('"') != name:
+            return CommandResult(ok=False, error=f"block.define: CAD rejected the definition ({result.payload})")
+        return CommandResult(ok=True, payload={"block": name, "entity_count": len(entities)})
 
     # --- Annotation ---
 
@@ -589,11 +648,15 @@ class FileIPCBackend(AutoCADBackend):
             try:
                 import win32gui
 
-                # PrintWindow on a minimized window returns an all-black image
+                # PrintWindow on a minimized window returns an all-black image.
+                # Restore it without taking focus (SW_SHOWNOACTIVATE) and let it paint.
+                if win32gui.IsIconic(self._hwnd):
+                    win32gui.ShowWindow(self._hwnd, 4)
+                    await asyncio.sleep(1.0)
                 if win32gui.IsIconic(self._hwnd):
                     return CommandResult(
                         ok=False,
-                        error="AutoCAD window is minimized; restore it to capture a screenshot",
+                        error="CAD window is minimized; restore it to capture a screenshot",
                     )
             except ImportError:
                 pass

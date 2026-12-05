@@ -66,3 +66,6 @@ PIDv4-CTO/
 
 # pytest
 .pytest_cache/
+
+# Output of tests/e2e/run_e2e.py
+e2e-output/

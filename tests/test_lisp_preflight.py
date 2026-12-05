@@ -2,9 +2,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from autocad_mcp.backends.base import CommandResult
-from autocad_mcp.backends.file_ipc import FileIPCBackend
-from autocad_mcp.lisp_preflight import LispPreflightError, validate
+from enjicad_mcp.backends.base import CommandResult
+from enjicad_mcp.backends.file_ipc import FileIPCBackend
+from enjicad_mcp.lisp_preflight import LispPreflightError, validate
 
 
 @pytest.mark.parametrize("code", [

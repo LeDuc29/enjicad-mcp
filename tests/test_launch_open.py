@@ -10,7 +10,7 @@ import pytest
 
 @pytest.fixture
 def registry(tmp_path, monkeypatch):
-    import autocad_mcp.launch_registry as module
+    import enjicad_mcp.launch_registry as module
 
     monkeypatch.setenv("AUTOCAD_MCP_LAUNCH_REGISTRY", str(tmp_path / "reg" / "launched-jobs.json"))
     live = {}
@@ -19,7 +19,7 @@ def registry(tmp_path, monkeypatch):
 
 
 def test_template_copy_is_exclusive_and_format_checked(tmp_path, monkeypatch):
-    import autocad_mcp.native_job as module
+    import enjicad_mcp.native_job as module
 
     monkeypatch.setattr(module, "normalize_drawing", lambda value: value)
     template = tmp_path / "house.dwt"
@@ -67,10 +67,10 @@ def test_registry_owns_only_the_exact_launched_process(registry):
 
 
 def test_close_refuses_an_unowned_process_before_saving_or_messaging(registry, tmp_path, monkeypatch):
-    import autocad_mcp.native_job as job
-    import autocad_mcp.native_save as native_save
-    from autocad_mcp.backends import file_ipc
-    import autocad_mcp.worker as worker
+    import enjicad_mcp.native_job as job
+    import enjicad_mcp.native_save as native_save
+    from enjicad_mcp.backends import file_ipc
+    import enjicad_mcp.worker as worker
 
     record = dict(pid=25968, ipc_dir=str(tmp_path), drawing="C:/OWNER/MINE.DWG", session={"session": "0" * 32})
     path = tmp_path / "job.json"
@@ -95,7 +95,7 @@ def test_close_refuses_an_unowned_process_before_saving_or_messaging(registry, t
 
 
 def test_status_reports_owned_jobs_when_no_autocad_window(registry, monkeypatch):
-    import autocad_mcp.server as server
+    import enjicad_mcp.server as server
 
     module, live = registry
     live[5] = dict(pid=5, created="c", image="C:/A/acadlt.exe")
@@ -113,9 +113,9 @@ def test_status_reports_owned_jobs_when_no_autocad_window(registry, monkeypatch)
 
 
 def test_close_resume_terminates_only_an_owned_saved_unchanged_process(registry, tmp_path, monkeypatch):
-    import autocad_mcp.native_job as job
-    from autocad_mcp.backends import file_ipc
-    import autocad_mcp.worker as worker
+    import enjicad_mcp.native_job as job
+    from enjicad_mcp.backends import file_ipc
+    import enjicad_mcp.worker as worker
 
     module, live = registry
     dwg = tmp_path / "scratch.dwg"

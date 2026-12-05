@@ -11,7 +11,10 @@ import structlog
 log = structlog.get_logger()
 
 # Paths
-LISP_DIR = Path(__file__).resolve().parent.parent.parent / "lisp-code"
+# Repo checkout: <root>/lisp-code. Installed wheel: copied into the package (pyproject force-include).
+_REPO_LISP = Path(__file__).resolve().parent.parent.parent / "lisp-code"
+_PACKAGE_LISP = Path(__file__).resolve().parent / "lisp-code"
+LISP_DIR = _REPO_LISP if (_REPO_LISP / "mcp_dispatch.lsp").is_file() else _PACKAGE_LISP
 IPC_DIR = Path(os.environ.get("AUTOCAD_MCP_IPC_DIR", "C:/temp"))
 
 # Backend selection
@@ -31,6 +34,37 @@ ONLY_TEXT_FEEDBACK = os.environ.get("AUTOCAD_MCP_ONLY_TEXT", "").lower() in ("1"
 
 # Win32 availability
 WIN32_AVAILABLE = sys.platform == "win32"
+
+# CAD host: words that may appear in the main window title (case-insensitive).
+# enjiCAD 2027 (gcad.exe, GstarCAD-based): "enjiCAD 2027 Professional - [Drawing1.dwg]"
+CAD_TITLE_KEYWORDS = tuple(
+    k.strip().lower()
+    for k in os.environ.get("AUTOCAD_MCP_TITLE_KEYWORDS", "autocad,enjicad,gstarcad").split(",")
+    if k.strip()
+)
+# Main frame class prefixes: AutoCAD uses AfxMDIFrame*, enjiCAD/GstarCAD uses Afx:*
+CAD_FRAME_CLASS_PREFIXES = ("AfxMDIFrame", "Afx:")
+
+# Input transport:
+#   "com"    (default) Document.SendCommand over COM — works with enjiCAD/GstarCAD and AutoCAD.
+#   "legacy" types (mcp-dispatch-v3 ...) into AutoCAD's window (AutoCAD LT only).
+#   "worker" upstream native queue worker, needs a manual bootstrap inside the CAD.
+IPC_TRANSPORT = os.environ.get("AUTOCAD_MCP_TRANSPORT", "com").strip().lower()
+
+
+def is_cad_title(title: str) -> bool:
+    """True when a window title belongs to a supported CAD host."""
+    text = title.lower()
+    return any(k in text for k in CAD_TITLE_KEYWORDS)
+
+
+DOCUMENT_TITLE_MARKERS = (".dwg", ".dxf", ".dwt", "drawing")
+
+
+def has_open_document(title: str) -> bool:
+    """True when the CAD main window title shows an open drawing (dwg, dxf or dwt)."""
+    text = title.lower()
+    return any(m in text for m in DOCUMENT_TITLE_MARKERS)
 
 
 def _current_backend_env() -> str:
@@ -84,7 +118,7 @@ def detect_backend() -> str:
     if backend_env in ("auto", "file_ipc"):
         if WIN32_AVAILABLE:
             try:
-                from autocad_mcp.backends.file_ipc import find_autocad_window
+                from enjicad_mcp.backends.file_ipc import find_autocad_window
 
                 hwnd = find_autocad_window()
                 if hwnd:
@@ -92,8 +126,8 @@ def detect_backend() -> str:
                     return "file_ipc"
                 elif backend_env == "file_ipc":
                     raise RuntimeError(
-                        "AUTOCAD_MCP_BACKEND=file_ipc but no AutoCAD window found. "
-                        "Start AutoCAD LT and open a .dwg file."
+                        "AUTOCAD_MCP_BACKEND=file_ipc but no CAD window found. "
+                        "Start enjiCAD (or AutoCAD) and open a drawing."
                     )
             except ImportError:
                 if backend_env == "file_ipc":

@@ -1,10 +1,10 @@
 import json
 import math
 import pytest
-from autocad_mcp.revision import literal, compile_call, RevisionError, unpack
-from autocad_mcp.backends.base import CommandResult
-from autocad_mcp.backends.file_ipc import FileIPCBackend
-from autocad_mcp.desktop import ipc_lease, acknowledge
+from enjicad_mcp.revision import literal, compile_call, RevisionError, unpack
+from enjicad_mcp.backends.base import CommandResult
+from enjicad_mcp.backends.file_ipc import FileIPCBackend
+from enjicad_mcp.desktop import ipc_lease, acknowledge
 
 
 def test_compile_is_data_and_requires_preconditions():

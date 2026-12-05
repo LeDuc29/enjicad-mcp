@@ -1,0 +1,5 @@
+* text=auto
+*.lsp text eol=crlf
+*.dwg binary
+*.dxf text eol=crlf
+*.png binary

@@ -4,9 +4,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from autocad_mcp.backends.base import CommandResult
-from autocad_mcp.lisp_preflight import validate
-from autocad_mcp.revision import RevisionError, compile_call, execute
+from enjicad_mcp.backends.base import CommandResult
+from enjicad_mcp.lisp_preflight import validate
+from enjicad_mcp.revision import RevisionError, compile_call, execute
 
 
 def test_preflight_requires_document_identity():

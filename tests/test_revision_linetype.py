@@ -2,7 +2,7 @@ import math
 
 import pytest
 
-from autocad_mcp.revision import RevisionError, normalize_ops
+from enjicad_mcp.revision import RevisionError, normalize_ops
 
 
 def patch(code, value):

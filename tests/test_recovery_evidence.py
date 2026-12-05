@@ -6,8 +6,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from autocad_mcp.backends.base import CommandResult
-from autocad_mcp.evidence import save_screenshot
+from enjicad_mcp.backends.base import CommandResult
+from enjicad_mcp.evidence import save_screenshot
 
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWZkAAAAASUVORK5CYII=")
 ENCODED = base64.b64encode(PNG).decode()
@@ -38,10 +38,10 @@ def test_competing_writer_is_preserved(tmp_path, monkeypatch):
 
 
 async def test_desktop_with_pending_never_initializes_backend(tmp_path, monkeypatch):
-    import autocad_mcp.config as config
-    import autocad_mcp.desktop as desktop
-    import autocad_mcp.server as server
-    import autocad_mcp.backends.file_ipc as ipc
+    import enjicad_mcp.config as config
+    import enjicad_mcp.desktop as desktop
+    import enjicad_mcp.server as server
+    import enjicad_mcp.backends.file_ipc as ipc
     from PIL import ImageGrab
 
     monkeypatch.setattr(config, "detect_backend", lambda: "file_ipc")
@@ -72,8 +72,8 @@ async def test_desktop_with_pending_never_initializes_backend(tmp_path, monkeypa
 
 
 async def test_acknowledgement_does_not_need_init_but_requires_completion(tmp_path, monkeypatch):
-    import autocad_mcp.config as config
-    import autocad_mcp.server as server
+    import enjicad_mcp.config as config
+    import enjicad_mcp.server as server
 
     monkeypatch.setattr(config, "detect_backend", lambda: "file_ipc")
     monkeypatch.setattr(config, "IPC_DIR", tmp_path)
@@ -91,7 +91,7 @@ async def test_acknowledgement_does_not_need_init_but_requires_completion(tmp_pa
 
 
 async def test_bad_evidence_path_refuses_before_mutation(tmp_path, monkeypatch):
-    import autocad_mcp.server as server
+    import enjicad_mcp.server as server
 
     forbidden = AsyncMock(side_effect=AssertionError("must not dispatch"))
     monkeypatch.setattr(server, "get_backend", forbidden)
@@ -104,8 +104,8 @@ async def test_bad_evidence_path_refuses_before_mutation(tmp_path, monkeypatch):
 
 
 async def test_capture_failure_preserves_mutation_result_and_never_replays(tmp_path, monkeypatch):
-    import autocad_mcp.client as client
-    import autocad_mcp.server as server
+    import enjicad_mcp.client as client
+    import enjicad_mcp.server as server
 
     backend = type("Backend", (), {})()
     backend.execute_lisp = AsyncMock(return_value=CommandResult(ok=True, payload={"handles": ["ABC"]}))
@@ -119,8 +119,8 @@ async def test_capture_failure_preserves_mutation_result_and_never_replays(tmp_p
 
 
 async def test_mutation_and_screenshot_share_one_response(tmp_path, monkeypatch):
-    import autocad_mcp.client as client
-    import autocad_mcp.server as server
+    import enjicad_mcp.client as client
+    import enjicad_mcp.server as server
 
     backend = type("Backend", (), {})()
     backend.execute_lisp = AsyncMock(return_value=CommandResult(ok=True, payload={"journal": "complete"}))
@@ -135,6 +135,6 @@ async def test_mutation_and_screenshot_share_one_response(tmp_path, monkeypatch)
 
 
 def test_timeout_hint_stops_instead_of_esc_retry():
-    from autocad_mcp.client import _error
+    from enjicad_mcp.client import _error
     result = json.loads(_error(RuntimeError("Timeout waiting for result")))
     assert "Stop mutations" in result["hint"] and "Do not retry" in result["hint"]

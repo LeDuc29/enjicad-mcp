@@ -1650,17 +1650,56 @@
   )
 )
 
-(defun mcp-cmd-drawing-plot-pdf (params / path)
+(defun mcp-plot-pick (wanted available / hit)
+  ;; First name in WANTED (case-insensitive) present in AVAILABLE, else nil.
+  (foreach w wanted
+    (if (and (not hit)
+             (vl-some '(lambda (a) (= (strcase a) (strcase w))) available))
+      (setq hit w)))
+  hit)
+
+(defun mcp-plot-safe-list (sa / v)
+  (if (and sa (not (vl-catch-all-error-p sa))
+           (setq v (vl-catch-all-apply 'vlax-safearray->list (list (vlax-variant-value sa)))))
+    (if (vl-catch-all-error-p v) nil v)))
+
+(defun mcp-cmd-drawing-plot-pdf (params / path doc lay device media style bgp ok)
+  ;; Object-model plot (Plot.PlotToFile): no -PLOT prompt sequence, which differs
+  ;; between AutoCAD and enjiCAD/GstarCAD (extra prompts, file dialog when FILEDIA=1).
   (setq path (mcp-json-get-string params "path"))
-  (if path
-    (progn
-      (command "_.-PLOT" "_Y" "" "DWG To PDF.pc3"
-        "ANSI_A_(8.50_x_11.00_Inches)" "_Inches" "_Landscape"
-        "_N" "_Extents" "_Fit" "_Y" "acad.ctb" "_Y" "_N" "_Y" path "_Y")
-      (cons T (strcat "{\"path\":\"" (mcp-escape-string path) "\"}")))
+  (if (not path)
     (cons nil "Plot path required")
-  )
-)
+    (progn
+      (vl-load-com)
+      (setq doc (vla-get-ActiveDocument (vlax-get-acad-object))
+            lay (vla-get-ActiveLayout doc)
+            device "DWG To PDF.pc3")
+      (vla-put-ConfigName lay device)
+      (vla-RefreshPlotDeviceInfo lay)
+      (setq media (mcp-plot-pick '("ANSI_A_(8.50_x_11.00_Inches)" "A4" "ISO_A4_(297.00_x_210.00_MM)")
+                                 (mcp-plot-safe-list (vl-catch-all-apply 'vla-GetCanonicalMediaNames (list lay))))
+            style (mcp-plot-pick '("acad.ctb" "gcad.ctb" "monochrome.ctb")
+                                 (mcp-plot-safe-list (vl-catch-all-apply 'vla-GetPlotStyleTableNames (list lay)))))
+      (if media (vla-put-CanonicalMediaName lay media))
+      (if style (progn (vla-put-StyleSheet lay style) (vla-put-PlotWithPlotStyles lay :vlax-true)))
+      (vla-put-PlotType lay 1)            ; acExtents
+      (vla-put-StandardScale lay 0)       ; acScaleToFit
+      (vla-put-CenterPlot lay :vlax-true)
+      (vla-put-PlotRotation lay 1)        ; ac90degrees
+      (setq bgp (getvar "BACKGROUNDPLOT"))
+      (setvar "BACKGROUNDPLOT" 0)
+      (setq ok (vl-catch-all-apply 'vla-PlotToFile
+                 (list (vla-get-Plot doc) (vl-string-translate "/" "\\" path) device)))
+      (setvar "BACKGROUNDPLOT" bgp)
+      (cond
+        ((vl-catch-all-error-p ok)
+         (cons nil (strcat "Plot failed: " (vl-catch-all-error-message ok))))
+        ((not (findfile path))
+         (cons nil (strcat "Plot finished but no file at " path)))
+        (T
+         (cons T (strcat "{\"path\":\"" (mcp-escape-string path)
+                         "\",\"media\":\"" (if media media "")
+                         "\",\"style\":\"" (if style style "") "\"}")))))))
 
 ;; --- P&ID list symbols ---
 
@@ -1734,8 +1773,19 @@
   (and (findfile ready) (vl-mkdir decision)
        (not (findfile claimed)) (not (findfile cancelled)) (not (findfile result-file))
        (vl-file-rename ready claimed)))
+(defun mcp-restore-clayer (cmd-name old-clayer / rec)
+  ;; Entity creators switch CLAYER to their target layer; put the user's current
+  ;; layer back unless the command's purpose is to change it.
+  (if (and old-clayer
+           (not (member cmd-name '("layer-set-current" "execute-lisp" "drawing-create"
+                                   "drawing-open" "undo" "redo")))
+           (/= (strcase (getvar "CLAYER")) (strcase old-clayer))
+           (setq rec (tblsearch "LAYER" old-clayer))
+           (= 0 (logand 1 (cdr (assoc 70 rec)))))          ; not frozen
+    (setvar "CLAYER" old-clayer)))
+
 (defun mcp-dispatch-v3 (request-id / prefix ready claimed result-file json-text
-                                  cmd-name result old-osmode old-cmdecho)
+                                  cmd-name result old-osmode old-cmdecho old-clayer old-filedia)
   (if (and (= (type request-id) 'STR) (= (strlen request-id) 12)
            (= "" (vl-string-trim "0123456789abcdef" request-id)))
     (progn
@@ -1756,7 +1806,8 @@
              (setq result (cons nil "AUTOCAD_COMMAND_ACTIVE")))
             (T
              (setq cmd-name (mcp-json-get-string json-text "command")
-                   old-osmode (getvar "OSMODE") old-cmdecho (getvar "CMDECHO"))
+                   old-osmode (getvar "OSMODE") old-cmdecho (getvar "CMDECHO")
+                   old-clayer (getvar "CLAYER") old-filedia (getvar "FILEDIA"))
              (setvar "OSMODE" 0)
              (setvar "CMDECHO" 0)
              (setq result (vl-catch-all-apply 'mcp-dispatch-command (list cmd-name json-text)))
@@ -1764,6 +1815,8 @@
              (repeat 4 (if (= 1 (logand 1 (getvar "CMDACTIVE"))) (command)))
              (setvar "OSMODE" old-osmode)
              (setvar "CMDECHO" old-cmdecho)
+             (setvar "FILEDIA" old-filedia)
+             (vl-catch-all-apply 'mcp-restore-clayer (list cmd-name old-clayer))
              (if (vl-catch-all-error-p result)
                (setq result (cons nil (vl-catch-all-error-message result))))))
           (if (car result)

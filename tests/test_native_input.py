@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 import pytest
-from autocad_mcp.native_input import post_expression
+from enjicad_mcp.native_input import post_expression
 
 
 class Windows:

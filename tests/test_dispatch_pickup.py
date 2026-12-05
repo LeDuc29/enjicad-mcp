@@ -5,10 +5,10 @@ import time
 
 import pytest
 
-import autocad_mcp.backends.file_ipc as file_ipc
-from autocad_mcp.backends.file_ipc import FileIPCBackend
-from autocad_mcp.desktop import acknowledge, inspect_pending
-from autocad_mcp.ipc_protocol import cancel_unclaimed, move_unclaimed, paths, publish, read_json
+import enjicad_mcp.backends.file_ipc as file_ipc
+from enjicad_mcp.backends.file_ipc import FileIPCBackend
+from enjicad_mcp.desktop import acknowledge, inspect_pending
+from enjicad_mcp.ipc_protocol import cancel_unclaimed, move_unclaimed, paths, publish, read_json
 
 
 @pytest.fixture
@@ -148,7 +148,7 @@ async def test_cancel_claim_race_has_one_winner(tmp_path):
 
 def test_failed_move_keeps_fence_and_never_proves_cancellation(tmp_path, monkeypatch):
     from pathlib import Path
-    from autocad_mcp.ipc_protocol import PROTOCOL, cancellation_proof
+    from enjicad_mcp.ipc_protocol import PROTOCOL, cancellation_proof
 
     rid = "0123456789ab"
     pending = {"protocol": PROTOCOL, "request_id": rid}
@@ -166,7 +166,7 @@ def test_failed_move_keeps_fence_and_never_proves_cancellation(tmp_path, monkeyp
 
 
 def test_cancelled_envelope_without_fence_is_not_proof(tmp_path):
-    from autocad_mcp.ipc_protocol import PROTOCOL, cancellation_proof
+    from enjicad_mcp.ipc_protocol import PROTOCOL, cancellation_proof
 
     pending = {"protocol": PROTOCOL, "request_id": "0123456789ab"}
     publish(paths(tmp_path, pending["request_id"])["cancelled"], pending)
