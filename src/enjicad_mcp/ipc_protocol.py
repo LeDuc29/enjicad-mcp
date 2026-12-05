@@ -10,8 +10,8 @@ prevents old, rename-only dispatchers from claiming a fenced request.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import re
+from pathlib import Path
 
 PROTOCOL = 3
 
@@ -26,11 +26,22 @@ def paths(directory: Path, request_id: str) -> dict[str, Path]:
     } | {"decision": Path(f"{prefix}.decision")}
 
 
+# enjiCAD/GstarCAD (and old AutoCAD) hand non-ASCII symbol-table names to LISP as
+# "\U+XXXX" escapes. Raw ("\U+01B0") that is invalid JSON; escaped ("\\U+01B0")
+# it would reach the caller as literal text. Decode both forms to the character.
+_CAD_UNICODE = re.compile(r"\\{1,2}U\+([0-9A-Fa-f]{4})")
+
+
+def decode_cad_unicode(text: str) -> str:
+    return _CAD_UNICODE.sub(lambda m: chr(int(m.group(1), 16)), text)
+
+
 def read_json(path: Path):
     try:
-        return json.loads(path.read_text(encoding="utf-8-sig"), strict=False)
+        text = path.read_text(encoding="utf-8-sig")
     except UnicodeDecodeError:
-        return json.loads(path.read_text(encoding="cp1252"), strict=False)
+        text = path.read_text(encoding="cp1252")
+    return json.loads(decode_cad_unicode(text), strict=False)
 
 
 def publish(path: Path, data: dict):

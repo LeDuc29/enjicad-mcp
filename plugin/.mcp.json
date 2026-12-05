@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "enjicad": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "${ENJICAD_MCP_SOURCE:-git+https://github.com/baclv609/enjicad-mcp}",
+        "enjicad-mcp"
+      ]
+    }
+  }
+}

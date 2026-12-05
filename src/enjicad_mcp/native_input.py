@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 
+class InputRefused(RuntimeError):
+    """Refused before any input reached the CAD (busy, dialog, no CAD): safe to retry."""
+
+
 def post_expression(hwnd: int, expression: str, gui=None, process=None) -> dict:
     if gui is None:
         import win32gui as gui
@@ -86,7 +90,7 @@ def get_com_application():
             return win32com.client.GetActiveObject(progid), progid
         except Exception as exc:  # not registered / not running
             errors.append(f"{progid}: {exc}")
-    raise RuntimeError("COM_APPLICATION_NOT_FOUND; " + " | ".join(errors))
+    raise InputRefused("COM_APPLICATION_NOT_FOUND; " + " | ".join(errors))
 
 
 def modal_dialogs(hwnd: int, gui=None, process=None) -> list[str]:
@@ -157,12 +161,12 @@ def send_command_com(hwnd: int, expression: str, accept_timeout: float = 10.0) -
 
     if not win32gui.IsWindow(hwnd) or not win32gui.IsWindowEnabled(hwnd):
         # A disabled main frame means a modal window owns the CAD.
-        raise RuntimeError(
+        raise InputRefused(
             "AUTOCAD_WINDOW_UNAVAILABLE; close any open dialog in the CAD and retry"
         )
     dialogs = modal_dialogs(hwnd)
     if dialogs:
-        raise RuntimeError(f"AUTOCAD_MODAL_DIALOG_OPEN: {dialogs!r}; close it in the CAD and retry")
+        raise InputRefused(f"AUTOCAD_MODAL_DIALOG_OPEN: {dialogs!r}; close it in the CAD and retry")
 
     state: dict = {}
     accepted = threading.Event()
@@ -175,7 +179,7 @@ def send_command_com(hwnd: int, expression: str, accept_timeout: float = 10.0) -
             app, progid = get_com_application()
             doc = app.ActiveDocument
             if int(doc.GetVariable("CMDACTIVE")) & 1:
-                raise RuntimeError(
+                raise InputRefused(
                     "AUTOCAD_COMMAND_ACTIVE; a command is running in the CAD "
                     f"({doc.GetVariable('CMDNAMES')}); finish or cancel it (Esc) and retry"
                 )
@@ -192,11 +196,11 @@ def send_command_com(hwnd: int, expression: str, accept_timeout: float = 10.0) -
     thread = threading.Thread(target=worker, name="cad-sendcommand", daemon=True)
     thread.start()
     if not accepted.wait(accept_timeout):
-        raise RuntimeError("IPC_INPUT_DELIVERY_TIMEOUT; the CAD did not answer over COM (busy?)")
+        raise InputRefused("IPC_INPUT_DELIVERY_TIMEOUT; the CAD did not answer over COM (busy?)")
     if "error" in state:
         exc = state["error"]
         if isinstance(exc, RuntimeError):
-            raise exc
+            raise exc  # InputRefused stays InputRefused
         raise RuntimeError(f"IPC_INPUT_DELIVERY_FAILED via COM: {exc}") from exc
     return {"hwnd": hwnd, "mode": "com_sendcommand", "progid": state["progid"],
             "document": state["document"], "characters": len(expression) + 1}

@@ -214,3 +214,120 @@ def test_run_com_times_out(monkeypatch):
     monkeypatch.setattr(ni, "get_com_application", lambda: (object(), "x"))
     with pytest.raises(RuntimeError, match="COM_CALL_TIMEOUT"):
         ni.run_com(lambda app: threading.Event().wait(3), timeout=0.2)
+
+
+# --- result decoding --------------------------------------------------------
+
+@pytest.mark.parametrize("raw", [
+    '{"layer":"T\\U+01B0\\U+1EDDng-G\\U+1EA1ch"}',      # raw CAD form (invalid JSON)
+    '{"layer":"T\\\\U+01B0\\\\U+1EDDng-G\\\\U+1EA1ch"}',  # escaped by mcp-escape-string
+    '{"layer":"T\\u01b0\\u1eddng-G\\u1ea1ch"}',          # plain JSON escapes
+])
+def test_read_json_decodes_cad_unicode(tmp_path, raw):
+    from enjicad_mcp.ipc_protocol import read_json
+
+    path = tmp_path / "r.json"
+    path.write_text(raw, encoding="utf-8")
+    assert read_json(path) == {"layer": "Tường-Gạch"}
+
+
+# --- fence handling ---------------------------------------------------------
+
+async def test_refused_input_does_not_fence_next_request(tmp_path, monkeypatch):
+    from enjicad_mcp.backends.file_ipc import FileIPCBackend
+    from enjicad_mcp.native_input import InputRefused
+
+    backend = FileIPCBackend(transport="com")
+    backend._ipc_dir = tmp_path
+
+    def refuse(request_id):
+        raise InputRefused("AUTOCAD_COMMAND_ACTIVE; a command is running in the CAD (LINE)")
+
+    monkeypatch.setattr(backend, "_type_dispatch_trigger", refuse)
+    first = await backend._dispatch("create-line", {"x1": 0})
+    assert not first.ok and "AUTOCAD_COMMAND_ACTIVE" in first.error
+    assert first.payload["state"] == "cancelled" and first.payload["fence_cleared"]
+    assert not (tmp_path / "pcad-pending.json").exists()
+    second = await backend._dispatch("create-line", {"x1": 0})
+    assert "IPC_UNCERTAIN_RECONCILE_REQUIRED" not in (second.error or "")
+
+
+async def test_unknown_delivery_failure_still_fences(tmp_path, monkeypatch):
+    from enjicad_mcp.backends.file_ipc import FileIPCBackend
+
+    backend = FileIPCBackend(transport="com")
+    backend._ipc_dir = tmp_path
+
+    def boom(request_id):
+        raise RuntimeError("IPC_INPUT_DELIVERY_FAILED after 12 characters")
+
+    monkeypatch.setattr(backend, "_type_dispatch_trigger", boom)
+    await backend._dispatch("create-line", {"x1": 0})
+    assert (tmp_path / "pcad-pending.json").exists()  # a human must reconcile
+    second = await backend._dispatch("create-line", {"x1": 0})
+    assert "IPC_UNCERTAIN_RECONCILE_REQUIRED" in second.error
+
+
+# --- undo marks (COM transport) ---------------------------------------------
+
+def test_changing_commands_get_an_undo_mark(monkeypatch):
+    from enjicad_mcp.backends.file_ipc import FileIPCBackend
+
+    backend = FileIPCBackend(transport="com")
+    sent = []
+    monkeypatch.setattr(backend, "_post_text", lambda text: sent.append(text) or {"document": "A.dwg"})
+    for command in ("create-line", "entity-get", "entity-erase", "drawing-info"):
+        backend._current_command = command
+        backend._note_delivery(command, backend._type_dispatch_trigger("0123456789ab"))
+    marked = [text.startswith("_.UNDO _M ") for text in sent]
+    assert marked == [True, False, True, False]
+    assert backend._undo_marks == {"A.dwg": 2}
+
+
+class _UndoDoc:
+    def __init__(self):
+        self.Name = "A.dwg"
+        self.sent = []
+        self.vars = {"CMDACTIVE": 0, "CLAYER": "0", "CMDNAMES": ""}
+
+    def GetVariable(self, name):
+        return self.vars[name]
+
+    def SetVariable(self, name, value):
+        self.vars[name] = value
+
+    def SendCommand(self, text):
+        self.sent.append(text)
+        self.vars["CLAYER"] = "WALL"  # undoing a layer= create can leave CLAYER moved
+
+
+async def test_undo_redo_use_marks_and_refuse_without_them(tmp_path, monkeypatch):
+    if sys.platform != "win32":
+        pytest.skip("pywin32 required")
+    import enjicad_mcp.native_input as ni
+    from enjicad_mcp.backends.file_ipc import FileIPCBackend
+
+    doc = _UndoDoc()
+    monkeypatch.setattr(ni, "get_com_application", lambda: (_App(doc), "Gcad.Application"))
+    backend = FileIPCBackend(transport="com")
+    backend._ipc_dir = tmp_path
+
+    first = await backend.undo()
+    assert not first.ok and "NOTHING_TO_UNDO" in first.error and doc.sent == []
+
+    backend._note_delivery("create-line", {"document": "A.dwg"})
+    undone = await backend.undo()
+    assert undone.ok and doc.sent == ["_.UNDO _B "] and doc.vars["CLAYER"] == "0"
+    redone = await backend.redo()
+    assert redone.ok and doc.sent[-1] == "_.MREDO _A " and backend._undo_marks["A.dwg"] == 1
+
+    await backend.undo()
+    backend._note_delivery("entity-get", {"document": "A.dwg"})  # any call clears REDO
+    refused = await backend.redo()
+    assert not refused.ok and "NOTHING_TO_REDO" in refused.error
+
+
+def test_native_modules_preloaded_before_stdio():
+    from enjicad_mcp import server
+
+    assert {"numpy", "ezdxf", "pythoncom"} <= set(server._NATIVE_MODULES)

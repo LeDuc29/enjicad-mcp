@@ -1,0 +1,28 @@
+{
+  "name": "enjicad-mcp",
+  "version": "0.1.0",
+  "description": "Drive a running enjiCAD (GstarCAD-based) on Windows from Claude: draw, edit, dimension, blocks, export DWG/DXF/PDF. Falls back to headless DXF without a CAD.",
+  "author": {
+    "name": "baclv609",
+    "url": "https://github.com/baclv609"
+  },
+  "homepage": "https://github.com/baclv609/enjicad-mcp",
+  "repository": "https://github.com/baclv609/enjicad-mcp",
+  "license": "MIT",
+  "keywords": [
+    "enjicad",
+    "gstarcad",
+    "cad",
+    "dwg",
+    "dxf",
+    "drafting",
+    "mcp"
+  ],
+  "network": {
+    "hosts": [
+      "github.com",
+      "pypi.org",
+      "files.pythonhosted.org"
+    ]
+  }
+}

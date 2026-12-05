@@ -21,7 +21,7 @@ from enjicad_mcp.desktop import ipc_lease, inspect_pending
 from enjicad_mcp.config import CAD_FRAME_CLASS_PREFIXES, has_open_document, is_cad_title
 from enjicad_mcp.config import AUTOLOAD_DISPATCHER, IPC_DIR, IPC_LONG_TIMEOUT, IPC_TIMEOUT, LISP_DIR
 from enjicad_mcp.ipc_protocol import PROTOCOL, cancel_unclaimed, paths, publish, read_json
-from enjicad_mcp.native_input import post_expression
+from enjicad_mcp.native_input import InputRefused, post_expression
 from enjicad_mcp.build import LOADED, require_unchanged, qualification
 
 log = structlog.get_logger()
@@ -31,6 +31,13 @@ POLL_INTERVAL = 0.1  # seconds
 TIMEOUT = IPC_TIMEOUT  # seconds (configurable via AUTOCAD_MCP_IPC_TIMEOUT)
 LONG_TIMEOUT = IPC_LONG_TIMEOUT  # execute_lisp / plot (AUTOCAD_MCP_IPC_LONG_TIMEOUT)
 PICKUP_TIMEOUT = 3.0  # seconds for the dispatcher to claim a command file
+
+# Dispatcher commands that change nothing in the drawing: no undo mark before them.
+READ_ONLY_COMMANDS = frozenset({
+    "ping", "drawing-info", "drawing-get-variables", "drawing-save", "drawing-save-as-dxf",
+    "drawing-plot-pdf", "layer-list", "block-list", "block-get-attributes", "entity-count",
+    "entity-list", "entity-get", "zoom-extents", "zoom-window", "pid-list-symbols", "undo", "redo",
+})
 
 
 def find_autocad_window(pid: int | None = None) -> int | None:
@@ -76,6 +83,9 @@ class FileIPCBackend(AutoCADBackend):
         self._worker_session = worker_session
         self._worker_state = None
         self._transport = transport
+        self._current_command: str | None = None
+        self._undo_marks: dict[str, int] = {}  # document -> marks this server placed
+        self._undone: dict[str, int] = {}  # document -> undo calls since the last change
 
     async def _worker_ready(self):
         from enjicad_mcp.worker import discover, wait_ready
@@ -239,7 +249,9 @@ class FileIPCBackend(AutoCADBackend):
         delivery = None
         try:
             try:
+                self._current_command = command
                 delivery = self._type_dispatch_trigger(request_id)
+                self._note_delivery(command, delivery)
             except Exception as exc:
                 cancelled = cancel_unclaimed(self._ipc_dir, request_id)
                 receipt = {
@@ -249,6 +261,11 @@ class FileIPCBackend(AutoCADBackend):
                     "error": str(exc),
                 }
                 publish(archive / f"{request_id}.transport.json", receipt)
+                if cancelled and isinstance(exc, InputRefused):
+                    # Refused before anything reached the CAD, and the cancellation is
+                    # proven: nothing to reconcile, so do not fence later requests.
+                    pending_file.unlink(missing_ok=True)
+                    receipt["fence_cleared"] = True
                 return CommandResult(ok=False, error=str(exc), payload=receipt), not cancelled
             publish(
                 archive / f"{request_id}.delivery.json",
@@ -323,10 +340,40 @@ class FileIPCBackend(AutoCADBackend):
         path = self._lisp_path.replace('"', '\\"')
         expression = f'(mcp-dispatch-v3 "{request_id}")'
         if AUTOLOAD_DISPATCHER:
+            # Reload when the document has no dispatcher OR an older one (server
+            # upgraded while the CAD stayed open): the token is the file's hash.
+            token = self._dispatcher_token()
             expression = (
-                f'(progn (if (not (equal *mcp-ipc-protocol* 3)) (load "{path}")) {expression})'
+                f'(progn (if (not (and (equal *mcp-ipc-protocol* 3) (equal *mcp-dispatch-token* "{token}")))'
+                f' (progn (load "{path}") (setq *mcp-dispatch-token* "{token}"))) {expression})'
             )
+        if self._transport == 'com' and self._marks_undo(getattr(self, "_current_command", None)):
+            # One undo mark per changing call: `undo` then goes back exactly one MCP
+            # change, skipping the read-only calls made since (each SendCommand is an
+            # undo record of its own in enjiCAD, even a bare (princ)).
+            expression = "_.UNDO _M " + expression
         return self._post_text(expression)
+
+    @staticmethod
+    def _marks_undo(command: str | None) -> bool:
+        return bool(command) and command not in READ_ONLY_COMMANDS
+
+    def _note_delivery(self, command: str, delivery) -> None:
+        if self._transport != 'com' or not isinstance(delivery, dict):
+            return
+        doc = delivery.get("document") or ""
+        # Any input, even a read, is a new undo record in enjiCAD and clears REDO.
+        self._undone[doc] = 0
+        if self._marks_undo(command):
+            self._undo_marks[doc] = self._undo_marks.get(doc, 0) + 1
+
+    def _dispatcher_token(self) -> str:
+        import hashlib
+
+        try:
+            return hashlib.sha256((LISP_DIR / "mcp_dispatch.lsp").read_bytes()).hexdigest()[:12]
+        except OSError:
+            return "missing"
 
     def _post_text(self, text: str):
         if self._transport == 'com':
@@ -426,10 +473,53 @@ class FileIPCBackend(AutoCADBackend):
     # --- Undo / Redo ---
 
     async def undo(self) -> CommandResult:
+        if self._transport == "com":
+            return await self._com_undo_redo("_.UNDO 1 ", "undone")
         return await self._dispatch("undo", {})
 
     async def redo(self) -> CommandResult:
+        if self._transport == "com":
+            return await self._com_undo_redo("_.REDO ", "redone")
         return await self._dispatch("redo", {})
+
+    async def _com_undo_redo(self, command: str, verb: str) -> CommandResult:
+        """UNDO/REDO typed at the command line: enjiCAD ignores (command "_.UNDO" ...)
+        evaluated inside LISP, so the dispatcher cannot do it.
+
+        undo = UNDO Back to the mark placed before the last changing MCP call; redo =
+        MREDO All, which re-applies what the undo calls since the last change reverted.
+        Only marks this server placed are used: UNDO Back with no mark would offer to
+        undo the whole drawing. CLAYER is put back afterwards."""
+        undo = verb == "undone"
+
+        def op(app):
+            doc = app.ActiveDocument
+            name = str(doc.Name)
+            if int(doc.GetVariable("CMDACTIVE")) & 1:
+                raise RuntimeError(
+                    f"AUTOCAD_COMMAND_ACTIVE; a command is running in the CAD ({doc.GetVariable('CMDNAMES')})")
+            if undo and self._undo_marks.get(name, 0) < 1:
+                raise RuntimeError(f"NOTHING_TO_UNDO; no change was made in {name} through this server")
+            if not undo and self._undone.get(name, 0) < 1:
+                raise RuntimeError(f"NOTHING_TO_REDO; redo works only straight after undo, with no other call in between ({name})")
+            clayer = str(doc.GetVariable("CLAYER"))
+            doc.SendCommand("_.UNDO _B " if undo else "_.MREDO _A ")
+            if undo:
+                self._undo_marks[name] -= 1
+                self._undone[name] = self._undone.get(name, 0) + 1
+                steps = 1
+            else:
+                steps = self._undone.pop(name)
+                self._undo_marks[name] = self._undo_marks.get(name, 0) + steps
+            if str(doc.GetVariable("CLAYER")) != clayer:
+                try:
+                    doc.SetVariable("CLAYER", clayer)
+                except Exception:
+                    pass  # that layer itself was undone
+            return {"result": verb, "steps": steps, "drawing": name,
+                    "undo_available": self._undo_marks.get(name, 0)}
+
+        return await self._com_document_op(op)
 
     # --- Freehand LISP execution ---
 

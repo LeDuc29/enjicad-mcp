@@ -28,7 +28,17 @@ Claude / MCP client ──stdio──► enjicad-mcp (Python)
 
 ## Cài đặt
 
-### Claude Code
+### Claude Code — plugin (khuyên dùng: server + skill vẽ)
+
+```text
+/plugin install enjicad-mcp --marketplace baclv609/enjicad-mcp
+```
+
+(Claude Code cũ hơn 2.1.275: `/plugin marketplace add baclv609/enjicad-mcp` rồi `/plugin install enjicad-mcp@enjicad-mcp`.)
+
+Plugin gồm MCP server và skill **enjicad-drafting** hướng dẫn Claude vẽ đúng cách: mở tab mới thay vì xóa bản vẽ, tạo layer trước, đo lại hình sau khi vẽ, undo an toàn, xử lý khi CAD đang bận. Chi tiết: [plugin/README.md](plugin/README.md).
+
+### Claude Code — chỉ MCP server
 
 ```powershell
 claude mcp add enjicad-mcp --scope user -- uvx --from git+https://github.com/baclv609/enjicad-mcp enjicad-mcp
@@ -90,6 +100,7 @@ Tên `AUTOCAD_MCP_*` của bản gốc vẫn dùng được.
 - `drawing.create` mở tab mới, **không** đụng bản vẽ hiện tại. `drawing.clear` **xóa toàn bộ** đối tượng của bản vẽ đang mở — chỉ dùng khi thật sự muốn.
 - Nếu enjiCAD đang chạy một lệnh hoặc có hộp thoại mở, server **từ chối** gửi lệnh (`AUTOCAD_COMMAND_ACTIVE` / `AUTOCAD_MODAL_DIALOG_OPEN`) thay vì treo. Bấm Esc / đóng hộp thoại rồi thử lại.
 - Lệnh bị hủy hoặc hết giờ để lại dấu vết trong `C:\temp\pcad-pending.json`; xem bằng `system` `desktop`, rồi xác nhận bằng `system` `acknowledge` với `request_id` — server không tự chạy lại lệnh.
+- `drawing.undo` hoàn tác **lần thay đổi gần nhất** mà server thực hiện trong bản vẽ đang mở (bỏ qua các lệnh chỉ đọc). `redo` chỉ dùng được ngay sau `undo`.
 - `execute_lisp` chạy AutoLISP tùy ý trong enjiCAD — chỉ nên cho phép khi bạn tin tưởng yêu cầu.
 
 ## Kiểm thử
@@ -99,7 +110,7 @@ uv run pytest -q                                   # unit test, không cần CAD
 .venv\Scripts\python.exe tests\e2e\run_e2e.py      # e2e: cần enjiCAD đang mở
 ```
 
-E2E khởi động server qua stdio như một MCP client thật, mở tab bản vẽ mới, chạy ~70 bước qua mọi tool và lưu DWG/DXF/PDF/ảnh vào `e2e-output\<thời gian>\`.
+E2E khởi động server qua stdio như một MCP client thật, mở tab bản vẽ mới và chạy ~160 bước: mọi tool, đo lại hình học sau mỗi lệnh (move/rotate/fillet/chamfer/kích thước…), tiếng Việt trong text/layer/thuộc tính, lỗi đầu vào, 100 lệnh liên tiếp, gọi song song, CAD đang bận, undo/redo, xuất DWG/DXF/PDF/PNG rồi đọc lại DXF bằng ezdxf, khởi động lại server, chế độ headless — và kiểm tra bản vẽ của người dùng không bị đụng tới. Kết quả ở `e2e-output\<thời gian>\e2e-report.json`.
 
 ## Giới hạn đã biết
 
@@ -115,4 +126,4 @@ Issue và pull request đều được chào đón. Trước khi gửi PR: `uv r
 
 ## English summary
 
-`enjicad-mcp` is an unofficial MCP server that lets Claude and other MCP clients drive a running **enjiCAD** (GstarCAD-based CAD) on Windows. Commands are delivered through enjiCAD's COM API (`Gcad.Application` → `Document.SendCommand`) and executed by an auto-loaded AutoLISP dispatcher that exchanges JSON files with the server; without a running CAD it falls back to headless ezdxf. Install with `uvx --from git+https://github.com/baclv609/enjicad-mcp enjicad-mcp`. Fork of [puran-water/autocad-mcp](https://github.com/puran-water/autocad-mcp), MIT licensed. Not affiliated with CIC Technology and Consultancy JSC.
+`enjicad-mcp` is an unofficial MCP server that lets Claude and other MCP clients drive a running **enjiCAD** (GstarCAD-based CAD) on Windows. Commands are delivered through enjiCAD's COM API (`Gcad.Application` → `Document.SendCommand`) and executed by an auto-loaded AutoLISP dispatcher that exchanges JSON files with the server; without a running CAD it falls back to headless ezdxf. Install as a Claude Code plugin (`/plugin install enjicad-mcp --marketplace baclv609/enjicad-mcp`, which adds the server and an `enjicad-drafting` skill) or as a plain MCP server with `uvx --from git+https://github.com/baclv609/enjicad-mcp enjicad-mcp`. Fork of [puran-water/autocad-mcp](https://github.com/puran-water/autocad-mcp), MIT licensed. Not affiliated with CIC Technology and Consultancy JSC.

@@ -61,8 +61,8 @@ async def drawing(
       plot_pdf   — Plot to PDF. data: {path}
       purge      — Purge unused objects.
       get_variables — Get system variables. data: {names: [...]}
-      undo       — Undo last operation.
-      redo       — Redo last undone operation.
+      undo       — Revert the last CHANGING call made through this server (reads are skipped).
+      redo       — Re-apply what undo reverted; only valid as the very next call after undo.
     """
     data = data or {}
     backend = await get_backend()
@@ -123,7 +123,7 @@ async def entity(
       create_polyline   — points: [[x,y],...], data: {closed?}, layer?
       create_rectangle  — x1, y1, x2, y2, layer?
       create_arc        — data: {cx, cy, radius, start_angle, end_angle}, layer?
-      create_ellipse    — data: {cx, cy, major_x, major_y, ratio}, layer?
+      create_ellipse    — data: {cx, cy, major_x, major_y, ratio}, layer?  ((major_x, major_y) = absolute end point of the major axis)
       create_mtext      — data: {x, y, width, text, height?}, layer?
       create_hatch      — entity_id, data: {pattern?, scale?, angle?}  (pattern SOLID for a fill)
 
@@ -667,4 +667,33 @@ def main():
     )
 
     log.info("enjicad_mcp_starting", version=__version__)
+    _preload_native_modules()
     mcp.run(transport="stdio")
+
+
+# Modules whose import loads a native DLL. On Windows, loading a DLL can block while the
+# stdio transport's reader thread has a synchronous ReadFile pending on stdin, so a lazy
+# import inside the first tool call hangs until the client happens to send another
+# message (seen as a 20-minute stall of the first headless call). Import them before
+# the transport starts reading.
+_NATIVE_MODULES = (
+    "numpy", "ezdxf", "ezdxf.math", "enjicad_mcp.backends.ezdxf_backend",
+    "PIL.Image", "PIL.ImageGrab",
+    "pythoncom", "pywintypes", "win32api", "win32con", "win32gui", "win32process", "win32com.client",
+    "matplotlib", "matplotlib.pyplot",
+    "ezdxf.addons.drawing", "ezdxf.addons.drawing.matplotlib",
+)
+
+
+def _preload_native_modules() -> None:
+    import importlib
+    import os
+
+    if os.name != "nt":
+        return
+    os.environ.setdefault("MPLBACKEND", "Agg")
+    for name in _NATIVE_MODULES:
+        try:
+            importlib.import_module(name)
+        except Exception as exc:  # optional extras may be missing
+            log.debug("preload_skipped", module=name, error=str(exc))

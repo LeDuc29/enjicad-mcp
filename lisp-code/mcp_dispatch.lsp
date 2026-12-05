@@ -704,20 +704,20 @@
 ;; Command implementations
 ;; -----------------------------------------------------------------------
 
-(defun mcp-cmd-drawing-info ( / count layers layer-list)
-  "Return drawing info: entity count, layers, extents."
+(defun mcp-cmd-drawing-info ( / count layers layer-list ent)
+  "Return drawing info: model-space entity count and layers."
   (setq count 0)
   (setq ent (entnext))
   (while ent
-    (setq count (1+ count))
+    (if (mcp-model-entity-p (entget ent)) (setq count (1+ count)))
     (setq ent (entnext ent))
   )
   (setq layer-list "")
   (setq layers (tblnext "LAYER" T))
   (while layers
     (if (> (strlen layer-list) 0)
-      (setq layer-list (strcat layer-list ",\"" (cdr (assoc 2 layers)) "\""))
-      (setq layer-list (strcat "\"" (cdr (assoc 2 layers)) "\""))
+      (setq layer-list (strcat layer-list ",\"" (mcp-escape-string (cdr (assoc 2 layers))) "\""))
+      (setq layer-list (strcat "\"" (mcp-escape-string (cdr (assoc 2 layers))) "\""))
     )
     (setq layers (tblnext "LAYER"))
   )
@@ -731,8 +731,8 @@
   (while layers
     (setq name (cdr (assoc 2 layers)))
     (if (> (strlen layer-list) 0)
-      (setq layer-list (strcat layer-list ",{\"name\":\"" name "\",\"color\":" (itoa (cdr (assoc 62 layers))) "}"))
-      (setq layer-list (strcat "{\"name\":\"" name "\",\"color\":" (itoa (cdr (assoc 62 layers))) "}"))
+      (setq layer-list (strcat layer-list ",{\"name\":\"" (mcp-escape-string name) "\",\"color\":" (itoa (cdr (assoc 62 layers))) "}"))
+      (setq layer-list (strcat "{\"name\":\"" (mcp-escape-string name) "\",\"color\":" (itoa (cdr (assoc 62 layers))) "}"))
     )
     (setq layers (tblnext "LAYER"))
   )
@@ -847,12 +847,20 @@
   (cons T (strcat "{\"entity_type\":\"TEXT\",\"handle\":\"" (cdr (assoc 5 (entget (entlast)))) "\"}"))
 )
 
+(defun mcp-model-entity-p (ed)
+  "T for a top-level model-space entity. entnext also walks paper space (67 = 1,
+   e.g. layout viewports) and sub-entities (attributes, vertices, SEQEND)."
+  (and (/= 1 (cdr (assoc 67 ed)))
+       (not (member (cdr (assoc 0 ed)) '("ATTRIB" "VERTEX" "SEQEND"))))
+)
+
 (defun mcp-cmd-entity-count (params / layer count ent ent-data)
   (setq layer (mcp-json-get-string params "layer"))
   (setq count 0 ent (entnext))
   (while ent
     (setq ent-data (entget ent))
-    (if (or (not layer) (= (cdr (assoc 8 ent-data)) layer))
+    (if (and (mcp-model-entity-p ent-data)
+             (or (not layer) (= (cdr (assoc 8 ent-data)) layer)))
       (setq count (1+ count))
     )
     (setq ent (entnext ent))
@@ -867,8 +875,9 @@
     (setq ent-data (entget ent))
     (setq etype (cdr (assoc 0 ent-data)))
     (setq handle (cdr (assoc 5 ent-data)))
-    (setq elayer (cdr (assoc 8 ent-data)))
-    (if (or (not layer) (= elayer layer))
+    (setq elayer (mcp-escape-string (cdr (assoc 8 ent-data))))
+    (if (and (mcp-model-entity-p ent-data)
+             (or (not layer) (= (cdr (assoc 8 ent-data)) layer)))
       (progn
         (if (> (strlen entities) 0)
           (setq entities (strcat entities ","))
@@ -1160,6 +1169,60 @@
 
 ;; --- Entity query: get ---
 
+;; --- entity-get details for ARC, ELLIPSE, TEXT, MTEXT, INSERT, DIMENSION ---
+(defun mcp-num (v) (rtos v 2 6))
+(defun mcp-pt2-json (p) (strcat "[" (mcp-num (car p)) "," (mcp-num (cadr p)) "]"))
+(defun mcp-deg (rad) (mcp-num (* 180.0 (/ rad pi))))
+
+(defun mcp-mtext-string (ent-data / s)
+  ;; Long MTEXT is split over group 3 chunks followed by the final group 1.
+  (setq s "")
+  (foreach pair ent-data (if (= (car pair) 3) (setq s (strcat s (cdr pair)))))
+  (strcat s (cdr (assoc 1 ent-data))))
+
+(defun mcp-entity-extra-json (ent etype d / obj meas angular)
+  (cond
+    ((= etype "ARC")
+     (strcat ",\"center\":" (mcp-pt2-json (cdr (assoc 10 d)))
+             ",\"radius\":" (mcp-num (cdr (assoc 40 d)))
+             ",\"start_angle\":" (mcp-deg (cdr (assoc 50 d)))
+             ",\"end_angle\":" (mcp-deg (cdr (assoc 51 d)))))
+    ((= etype "ELLIPSE")
+     (strcat ",\"center\":" (mcp-pt2-json (cdr (assoc 10 d)))
+             ",\"major_axis\":" (mcp-pt2-json (cdr (assoc 11 d)))
+             ",\"ratio\":" (mcp-num (cdr (assoc 40 d)))))
+    ((= etype "TEXT")
+     (strcat ",\"text\":\"" (mcp-escape-string (cdr (assoc 1 d))) "\""
+             ",\"insert\":" (mcp-pt2-json (cdr (assoc 10 d)))
+             ",\"height\":" (mcp-num (cdr (assoc 40 d)))
+             ",\"rotation\":" (mcp-deg (if (assoc 50 d) (cdr (assoc 50 d)) 0.0))))
+    ((= etype "MTEXT")
+     (strcat ",\"text\":\"" (mcp-escape-string (mcp-mtext-string d)) "\""
+             ",\"insert\":" (mcp-pt2-json (cdr (assoc 10 d)))
+             ",\"height\":" (mcp-num (cdr (assoc 40 d)))
+             ",\"width\":" (mcp-num (if (assoc 41 d) (cdr (assoc 41 d)) 0.0))))
+    ((= etype "INSERT")
+     (strcat ",\"block\":\"" (mcp-escape-string (cdr (assoc 2 d))) "\""
+             ",\"insert\":" (mcp-pt2-json (cdr (assoc 10 d)))
+             ",\"scale\":" (mcp-num (if (assoc 41 d) (cdr (assoc 41 d)) 1.0))
+             ",\"rotation\":" (mcp-deg (if (assoc 50 d) (cdr (assoc 50 d)) 0.0))
+             ",\"has_attributes\":" (if (and (assoc 66 d) (= 1 (cdr (assoc 66 d)))) "true" "false")))
+    ((= etype "DIMENSION")
+     ;; Group 42 holds the measured value; it is only refreshed for computed dims,
+     ;; so read the object's Measurement when available.
+     (setq obj (vl-catch-all-apply 'vlax-ename->vla-object (list ent)))
+     (setq meas (if (not (vl-catch-all-error-p obj))
+                  (vl-catch-all-apply 'vla-get-Measurement (list obj))))
+     (if (or (null meas) (vl-catch-all-error-p meas)) (setq meas (cdr (assoc 42 d))))
+     ;; Angular dims (type 2 = 2-line, 5 = 3-point) measure radians: report degrees.
+     (setq angular (member (logand 7 (cdr (assoc 70 d))) '(2 5)))
+     (if (and angular (numberp meas)) (setq meas (* 180.0 (/ meas pi))))
+     (strcat ",\"measurement\":" (if (numberp meas) (mcp-num meas) "null")
+             ",\"unit\":\"" (if angular "deg" "drawing") "\""
+             ",\"text_override\":\"" (mcp-escape-string (if (assoc 1 d) (cdr (assoc 1 d)) "")) "\""
+             ",\"dim_type\":" (itoa (logand 7 (cdr (assoc 70 d))))))
+    (T "")))
+
 (defun mcp-cmd-entity-get (params / entity-id ent ent-data etype handle elayer result
                                     vpts vbulges flag is-closed len sub-ent sub-data pair)
   (setq entity-id (mcp-json-get-string params "entity_id"))
@@ -1173,7 +1236,7 @@
       (setq ent-data (entget ent))
       (setq etype (cdr (assoc 0 ent-data)))
       (setq handle (cdr (assoc 5 ent-data)))
-      (setq elayer (cdr (assoc 8 ent-data)))
+      (setq elayer (mcp-escape-string (cdr (assoc 8 ent-data))))
       (cond
         ;; HATCH has its own JSON builder (needs the raw group-code sequence,
         ;; not just assoc lookups) — return it directly.
@@ -1250,6 +1313,8 @@
                   )
                 )
               ))
+             ((member etype '("ARC" "ELLIPSE" "TEXT" "MTEXT" "INSERT" "DIMENSION"))
+              (setq result (strcat result (mcp-entity-extra-json ent etype ent-data))))
            )
            (setq result (strcat result "}"))
            (cons T result)
@@ -1352,35 +1417,54 @@
   )
 )
 
-(defun mcp-cmd-entity-fillet (params / id1 id2 radius ent1 ent2)
-  (setq id1 (mcp-json-get-string params "id1"))
-  (setq id2 (mcp-json-get-string params "id2"))
-  (setq radius (mcp-json-get-number params "radius"))
-  (setq ent1 (handent id1))
-  (setq ent2 (handent id2))
-  (if (and ent1 ent2)
-    (progn
-      (command "_.FILLET" "_R" radius)
-      (command "_.FILLET" ent1 ent2)
-      (cons T "\"filleted\""))
-    (cons nil "One or both entities not found")
-  )
+(defun mcp-pick-point (ent / par)
+  "A point on the curve ENT halfway along its parameter range: picking an object
+   at this point tells FILLET/CHAMFER which side to keep."
+  (vl-load-com)
+  (setq par (vl-catch-all-apply
+              '(lambda ()
+                 (/ (+ (vlax-curve-getStartParam ent) (vlax-curve-getEndParam ent)) 2.0))))
+  (if (vl-catch-all-error-p par)
+    (cdr (assoc 10 (entget ent)))
+    (vlax-curve-getPointAtParam ent par))
 )
 
-(defun mcp-cmd-entity-chamfer (params / id1 id2 dist1 dist2 ent1 ent2)
-  (setq id1 (mcp-json-get-string params "id1"))
-  (setq id2 (mcp-json-get-string params "id2"))
+(defun mcp-corner-edit (cmd id1 id2 setvars verb / ent1 ent2 before1 before2 last-before old)
+  "Run FILLET or CHAMFER on two objects picked at their midpoints, with the
+   distances/radius given as system variables (no option sub-prompts), and
+   report an error when neither object changed."
+  (setq ent1 (handent id1) ent2 (handent id2))
+  (cond
+    ((not (and ent1 ent2 (entget ent1) (entget ent2)))
+     (cons nil "One or both entities not found"))
+    (t
+     (setq before1 (entget ent1) before2 (entget ent2) last-before (entlast))
+     (setq old (mapcar '(lambda (sv) (cons (car sv) (getvar (car sv)))) setvars))
+     (foreach sv setvars (setvar (car sv) (cdr sv)))
+     (command cmd (list ent1 (mcp-pick-point ent1)) (list ent2 (mcp-pick-point ent2)))
+     (while (> (getvar "CMDACTIVE") 0) (command ""))
+     (foreach sv old (setvar (car sv) (cdr sv)))
+     (if (and (equal (entget ent1) before1) (equal (entget ent2) before2)
+              (equal (entlast) last-before))
+       (cons nil (strcat verb " failed: the objects did not change (parallel, too short, or not trimmable?)"))
+       (cons T (strcat "\"" verb "\"")))))
+)
+
+(defun mcp-cmd-entity-fillet (params / radius)
+  (setq radius (mcp-json-get-number params "radius"))
+  (if (null radius) (setq radius 0.0))
+  (mcp-corner-edit "_.FILLET" (mcp-json-get-string params "id1") (mcp-json-get-string params "id2")
+                   (list (cons "FILLETRAD" (float radius)) (cons "TRIMMODE" 1)) "filleted")
+)
+
+(defun mcp-cmd-entity-chamfer (params / dist1 dist2)
   (setq dist1 (mcp-json-get-number params "dist1"))
   (setq dist2 (mcp-json-get-number params "dist2"))
-  (setq ent1 (handent id1))
-  (setq ent2 (handent id2))
-  (if (and ent1 ent2)
-    (progn
-      (command "_.CHAMFER" "_D" dist1 dist2)
-      (command "_.CHAMFER" ent1 ent2)
-      (cons T "\"chamfered\""))
-    (cons nil "One or both entities not found")
-  )
+  (if (null dist1) (setq dist1 0.0))
+  (if (null dist2) (setq dist2 dist1))
+  (mcp-corner-edit "_.CHAMFER" (mcp-json-get-string params "id1") (mcp-json-get-string params "id2")
+                   (list (cons "CHAMFERA" (float dist1)) (cons "CHAMFERB" (float dist2))
+                         (cons "CHAMMODE" 0) (cons "TRIMMODE" 1)) "chamfered")
 )
 
 ;; --- Layer operations ---
@@ -1402,25 +1486,25 @@
 (defun mcp-cmd-layer-freeze (params / name)
   (setq name (mcp-json-get-string params "name"))
   (command "_.-LAYER" "_FREEZE" name "")
-  (cons T (strcat "{\"name\":\"" name "\",\"frozen\":true}"))
+  (cons T (strcat "{\"name\":\"" (mcp-escape-string name) "\",\"frozen\":true}"))
 )
 
 (defun mcp-cmd-layer-thaw (params / name)
   (setq name (mcp-json-get-string params "name"))
   (command "_.-LAYER" "_THAW" name "")
-  (cons T (strcat "{\"name\":\"" name "\",\"frozen\":false}"))
+  (cons T (strcat "{\"name\":\"" (mcp-escape-string name) "\",\"frozen\":false}"))
 )
 
 (defun mcp-cmd-layer-lock (params / name)
   (setq name (mcp-json-get-string params "name"))
   (command "_.-LAYER" "_LOCK" name "")
-  (cons T (strcat "{\"name\":\"" name "\",\"locked\":true}"))
+  (cons T (strcat "{\"name\":\"" (mcp-escape-string name) "\",\"locked\":true}"))
 )
 
 (defun mcp-cmd-layer-unlock (params / name)
   (setq name (mcp-json-get-string params "name"))
   (command "_.-LAYER" "_UNLOCK" name "")
-  (cons T (strcat "{\"name\":\"" name "\",\"locked\":false}"))
+  (cons T (strcat "{\"name\":\"" (mcp-escape-string name) "\",\"locked\":false}"))
 )
 
 ;; --- Block operations (insert-with-attributes, get-attributes, update-attribute) ---
@@ -1509,7 +1593,7 @@
         (if (= (cdr (assoc 0 ent-data)) "ATTRIB")
           (progn
             (if (> (strlen attribs) 0) (setq attribs (strcat attribs ",")))
-            (setq attribs (strcat attribs "\"" (cdr (assoc 2 ent-data)) "\":\"" (mcp-escape-string (cdr (assoc 1 ent-data))) "\""))
+            (setq attribs (strcat attribs "\"" (mcp-escape-string (cdr (assoc 2 ent-data))) "\":\"" (mcp-escape-string (cdr (assoc 1 ent-data))) "\""))
           )
         )
         (if (= (cdr (assoc 0 ent-data)) "SEQEND")
@@ -1542,43 +1626,79 @@
   )
 )
 
+;; Created-entity check for command-driven creators: find the first entity of
+;; ETYPE created after BEFORE (an entlast snapshot) and report its handle, or fail.
+(defun mcp-created-result (before etype what / e found)
+  (setq e (if before (entnext before) (entnext)))
+  (while (and e (not found))
+    (if (= (cdr (assoc 0 (entget e))) etype) (setq found e))
+    (setq e (entnext e)))
+  (if found
+    (cons T (strcat "{\"entity_type\":\"" etype "\",\"handle\":\""
+                    (cdr (assoc 5 (entget found))) "\"}"))
+    (cons nil (strcat what " was not created (check the points: nothing to dimension there?)"))))
+
 ;; --- Annotation commands ---
 
-(defun mcp-cmd-create-dimension-linear (params / x1 y1 x2 y2 dim-x dim-y)
+(defun mcp-cmd-create-dimension-linear (params / x1 y1 x2 y2 dim-x dim-y before)
   (setq x1 (mcp-json-get-number params "x1"))
   (setq y1 (mcp-json-get-number params "y1"))
   (setq x2 (mcp-json-get-number params "x2"))
   (setq y2 (mcp-json-get-number params "y2"))
   (setq dim-x (mcp-json-get-number params "dim_x"))
   (setq dim-y (mcp-json-get-number params "dim_y"))
+  (setq before (entlast))
   (command "_.DIMLINEAR" (list x1 y1 0) (list x2 y2 0) (list dim-x dim-y 0))
-  (cons T "{\"entity_type\":\"DIMENSION\"}")
+  (mcp-created-result before "DIMENSION" "Linear dimension")
 )
 
-(defun mcp-cmd-create-dimension-aligned (params / x1 y1 x2 y2 offset)
+(defun mcp-cmd-create-dimension-aligned (params / x1 y1 x2 y2 offset before)
   (setq x1 (mcp-json-get-number params "x1"))
   (setq y1 (mcp-json-get-number params "y1"))
   (setq x2 (mcp-json-get-number params "x2"))
   (setq y2 (mcp-json-get-number params "y2"))
   (setq offset (mcp-json-get-number params "offset"))
   ;; Place dimension line at offset distance
+  (setq before (entlast))
   (command "_.DIMALIGNED" (list x1 y1 0) (list x2 y2 0)
     (list (+ (/ (+ x1 x2) 2.0) offset) (+ (/ (+ y1 y2) 2.0) offset) 0))
-  (cons T "{\"entity_type\":\"DIMENSION\"}")
+  (mcp-created-result before "DIMENSION" "Aligned dimension")
 )
 
-(defun mcp-cmd-create-dimension-angular (params / cx cy x1 y1 x2 y2)
+(defun mcp-cmd-create-dimension-angular (params / cx cy x1 y1 x2 y2 before a1 a2 am rr)
   (setq cx (mcp-json-get-number params "cx"))
   (setq cy (mcp-json-get-number params "cy"))
   (setq x1 (mcp-json-get-number params "x1"))
   (setq y1 (mcp-json-get-number params "y1"))
   (setq x2 (mcp-json-get-number params "x2"))
   (setq y2 (mcp-json-get-number params "y2"))
-  (command "_.DIMANGULAR" (list cx cy 0) (list x1 y1 0) (list x2 y2 0) "")
-  (cons T "{\"entity_type\":\"DIMENSION\"}")
+  ;; "" first: vertex mode (a point there would try to SELECT an object).
+  ;; The arc goes on the bisector at 60% of the shorter leg.
+  (setq a1 (atan (- y1 cy) (- x1 cx)) a2 (atan (- y2 cy) (- x2 cx)))
+  (if (< a2 a1) (setq a2 (+ a2 (* 2 pi))))
+  (setq am (/ (+ a1 a2) 2.0)
+        rr (* 0.6 (min (distance (list cx cy) (list x1 y1)) (distance (list cx cy) (list x2 y2)))))
+  (setq before (entlast))
+  (command "_.DIMANGULAR" "" (list cx cy 0) (list x1 y1 0) (list x2 y2 0)
+           (list (+ cx (* rr (cos am))) (+ cy (* rr (sin am))) 0))
+  (mcp-created-result before "DIMENSION" "Angular dimension")
 )
 
-(defun mcp-cmd-create-dimension-radius (params / cx cy radius angle px py)
+(defun mcp-find-circle (cx cy r / ss i e d c tol hit)
+  ;; First CIRCLE/ARC in model space whose center and radius match (tolerance 1e-6 relative).
+  (setq tol (max 1e-6 (* 1e-6 (abs r))))
+  (if (setq ss (ssget "_X" '((0 . "CIRCLE,ARC") (410 . "Model"))))
+    (progn
+      (setq i 0)
+      (while (and (not hit) (< i (sslength ss)))
+        (setq e (ssname ss i) d (entget e) c (cdr (assoc 10 d)))
+        (if (and (< (abs (- (car c) cx)) tol) (< (abs (- (cadr c) cy)) tol)
+                 (< (abs (- (cdr (assoc 40 d)) r)) tol))
+          (setq hit e))
+        (setq i (1+ i)))))
+  hit)
+
+(defun mcp-cmd-create-dimension-radius (params / cx cy radius angle px py before target)
   (setq cx (mcp-json-get-number params "cx"))
   (setq cy (mcp-json-get-number params "cy"))
   (setq radius (mcp-json-get-number params "radius"))
@@ -1586,16 +1706,24 @@
   ;; Need a circle/arc entity first, use entity at center
   (setq px (+ cx (* radius (cos (* angle (/ pi 180.0))))))
   (setq py (+ cy (* radius (sin (* angle (/ pi 180.0))))))
-  (command "_.DIMRADIUS" (list px py 0) "")
-  (cons T "{\"entity_type\":\"DIMENSION\"}")
+  ;; Pick the CIRCLE/ARC by its data (center + radius), not by a screen point:
+  ;; point selection only finds objects visible in the current view.
+  (setq target (mcp-find-circle cx cy radius))
+  (if (not target)
+    (cons nil (strcat "Radius dimension: no circle or arc with that center and radius"))
+    (progn
+      (setq before (entlast))
+      (command "_.DIMRADIUS" (list target (list px py 0)) (list px py 0))
+      (mcp-created-result before "DIMENSION" "Radius dimension")))
 )
 
-(defun mcp-cmd-create-leader (params / text pts-str pairs pt-str)
+(defun mcp-cmd-create-leader (params / text pts-str pairs pt-str before)
   (setq text (mcp-json-get-string params "text"))
   (setq pts-str (mcp-json-get-string params "points_str"))
   (if (not pts-str)
     (cons nil "points_str required (format: x1,y1;x2,y2;...)")
     (progn
+      (setq before (entlast))
       (command "_.LEADER")
       (setq pairs (mcp-split-string pts-str ";"))
       (foreach pt-str pairs
@@ -1603,7 +1731,7 @@
                        (atof (cadr (mcp-split-string pt-str ","))) 0))
       )
       (command "" text "")
-      (cons T "{\"entity_type\":\"LEADER\"}")
+      (mcp-created-result before "LEADER" "Leader")
     )
   )
 )
@@ -1726,8 +1854,8 @@
     (if (not (= (substr (cdr (assoc 2 blk)) 1 1) "*"))
       (progn
         (if (> (strlen block-list) 0)
-          (setq block-list (strcat block-list ",\"" (cdr (assoc 2 blk)) "\""))
-          (setq block-list (strcat "\"" (cdr (assoc 2 blk)) "\""))
+          (setq block-list (strcat block-list ",\"" (mcp-escape-string (cdr (assoc 2 blk))) "\""))
+          (setq block-list (strcat "\"" (mcp-escape-string (cdr (assoc 2 blk))) "\""))
         )
       )
     )
@@ -1784,8 +1912,17 @@
            (= 0 (logand 1 (cdr (assoc 70 rec)))))          ; not frozen
     (setvar "CLAYER" old-clayer)))
 
+(setq *mcp-creating-commands*
+  '("create-line" "create-circle" "create-polyline" "create-rectangle" "create-arc"
+    "create-ellipse" "create-mtext" "create-text" "create-hatch"
+    "create-dimension-linear" "create-dimension-aligned" "create-dimension-angular"
+    "create-dimension-radius" "create-leader"
+    "entity-copy" "entity-mirror" "entity-offset" "entity-array"
+    "block-insert" "block-insert-with-attributes"))
+
 (defun mcp-dispatch-v3 (request-id / prefix ready claimed result-file json-text
-                                  cmd-name result old-osmode old-cmdecho old-clayer old-filedia)
+                                  cmd-name result old-osmode old-cmdecho old-clayer old-filedia
+                                  last-before)
   (if (and (= (type request-id) 'STR) (= (strlen request-id) 12)
            (= "" (vl-string-trim "0123456789abcdef" request-id)))
     (progn
@@ -1807,7 +1944,8 @@
             (T
              (setq cmd-name (mcp-json-get-string json-text "command")
                    old-osmode (getvar "OSMODE") old-cmdecho (getvar "CMDECHO")
-                   old-clayer (getvar "CLAYER") old-filedia (getvar "FILEDIA"))
+                   old-clayer (getvar "CLAYER") old-filedia (getvar "FILEDIA")
+                   last-before (entlast))
              (setvar "OSMODE" 0)
              (setvar "CMDECHO" 0)
              (setq result (vl-catch-all-apply 'mcp-dispatch-command (list cmd-name json-text)))
@@ -1817,6 +1955,12 @@
              (setvar "CMDECHO" old-cmdecho)
              (setvar "FILEDIA" old-filedia)
              (vl-catch-all-apply 'mcp-restore-clayer (list cmd-name old-clayer))
+             ;; A creator that reports success but left no new entity would hand
+             ;; back the handle of an OLD entity (entlast). Turn that into an error.
+             (if (and (not (vl-catch-all-error-p result)) (car result)
+                      (member cmd-name *mcp-creating-commands*)
+                      (equal (entlast) last-before))
+               (setq result (cons nil (strcat cmd-name ": the CAD created nothing (invalid input?)"))))
              (if (vl-catch-all-error-p result)
                (setq result (cons nil (vl-catch-all-error-message result))))))
           (if (car result)
