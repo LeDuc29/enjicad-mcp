@@ -508,7 +508,29 @@ def _launched_jobs():
         return {"error": str(e)}
 
 
-@mcp.tool(annotations={"title": "enjiCAD MCP System", "readOnlyHint": True}, structured_output=False)
+# Operations that run caller-supplied code or start processes. Off unless the person who
+# starts the server turns them on in its environment (prompt text alone cannot).
+_GATED_OPERATIONS = {
+    "execute_lisp": "AUTOCAD_MCP_ALLOW_EXECUTE_LISP",
+    "job": "AUTOCAD_MCP_ALLOW_JOB",
+}
+
+
+def _gate(operation: str) -> dict | None:
+    import os
+
+    variable = _GATED_OPERATIONS[operation]
+    if os.environ.get(variable, "").strip().lower() in ("1", "true", "yes"):
+        return None
+    public = variable.replace("AUTOCAD_MCP_", "ENJICAD_MCP_", 1)
+    return {
+        "ok": False,
+        "error": f"OPERATION_DISABLED; system.{operation} is off. The person running the server "
+        f"must set {public}=1 in the MCP server environment. Do not retry.",
+    }
+
+
+@mcp.tool(annotations={"title": "enjiCAD MCP System", "readOnlyHint": False, "destructiveHint": True}, structured_output=False)
 @_safe("system")
 async def system(
     operation: str,
@@ -535,6 +557,9 @@ async def system(
                       observe shows DBMOD 0 and no pending request, else refuses by name. No keyboard input.
       acknowledge   — Acknowledge reconciled completion or proven v2 cancellation. data: {request_id}
       execute_lisp  — Execute arbitrary AutoLISP code (File IPC only). data: {code}
+                      DISABLED by default: the server must be started with
+                      ENJICAD_MCP_ALLOW_EXECUTE_LISP=1. The same applies to `job`
+                      (ENJICAD_MCP_ALLOW_JOB=1; AutoCAD LT only, not needed for enjiCAD).
                       A result string starting "ERROR:" (a wrapper's caught error) fails the call:
                       ok:false, error LISP_RESULT_ERROR, the string kept in payload.result.
 
@@ -543,6 +568,10 @@ async def system(
     """
     data = data or {}
 
+    if operation in _GATED_OPERATIONS:
+        blocked = _gate(operation)
+        if blocked:
+            return _json(blocked)
     if operation == "job":
         from enjicad_mcp.native_job import manage
         return _json(await manage(data))

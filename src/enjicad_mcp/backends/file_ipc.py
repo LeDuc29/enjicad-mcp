@@ -347,12 +347,25 @@ class FileIPCBackend(AutoCADBackend):
                 f'(progn (if (not (and (equal *mcp-ipc-protocol* 3) (equal *mcp-dispatch-token* "{token}")))'
                 f' (progn (load "{path}") (setq *mcp-dispatch-token* "{token}"))) {expression})'
             )
+        # The dispatcher keeps its directory in a per-document variable; set it on every call
+        # so it always matches this server's IPC dir (it used to be hardcoded to C:/temp/).
+        expression = f'(progn (setq *mcp-ipc-dir* "{self._lisp_ipc_dir()}") {expression})'
         if self._transport == 'com' and self._marks_undo(getattr(self, "_current_command", None)):
             # One undo mark per changing call: `undo` then goes back exactly one MCP
             # change, skipping the read-only calls made since (each SendCommand is an
             # undo record of its own in enjiCAD, even a bare (princ)).
             expression = "_.UNDO _M " + expression
         return self._post_text(expression)
+
+    def _lisp_ipc_dir(self) -> str:
+        """The IPC dir as an AutoLISP string literal body: forward slashes, trailing slash."""
+        text = Path(self._ipc_dir).as_posix()
+        if not text.isascii() or '"' in text or "\\" in text:
+            raise RuntimeError(
+                "IPC_DIR_UNSUPPORTED; AutoLISP needs an ASCII path without quotes or backslashes. "
+                "Set ENJICAD_MCP_IPC_DIR to such a folder."
+            )
+        return text.rstrip("/") + "/"
 
     @staticmethod
     def _marks_undo(command: str | None) -> bool:

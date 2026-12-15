@@ -233,4 +233,5 @@ def test_disabled_autoload_stays_disabled(backend, monkeypatch):
     posted = []
     monkeypatch.setattr(backend, '_post_text', posted.append)
     FileIPCBackend._type_dispatch_trigger(backend, '123456789abc')
-    assert posted == ['(mcp-dispatch-v3 "123456789abc")']
+    expected_dir = backend._lisp_ipc_dir()
+    assert posted == [f'(progn (setq *mcp-ipc-dir* "{expected_dir}") (mcp-dispatch-v3 "123456789abc"))']

@@ -15,7 +15,17 @@ log = structlog.get_logger()
 _REPO_LISP = Path(__file__).resolve().parent.parent.parent / "lisp-code"
 _PACKAGE_LISP = Path(__file__).resolve().parent / "lisp-code"
 LISP_DIR = _REPO_LISP if (_REPO_LISP / "mcp_dispatch.lsp").is_file() else _PACKAGE_LISP
-IPC_DIR = Path(os.environ.get("AUTOCAD_MCP_IPC_DIR", "C:/temp"))
+
+
+def default_ipc_dir() -> Path:
+    """Per-user IPC directory (inherits the user-only ACL of %LOCALAPPDATA%), not shared C:/temp."""
+    base = os.environ.get("LOCALAPPDATA")
+    if sys.platform == "win32" and base:
+        return Path(base) / "enjicad-mcp" / "ipc"
+    return Path("C:/temp")
+
+
+IPC_DIR = Path(os.environ.get("AUTOCAD_MCP_IPC_DIR") or default_ipc_dir())
 
 # Backend selection
 BACKEND_DEFAULT = "auto"  # auto | file_ipc | ezdxf

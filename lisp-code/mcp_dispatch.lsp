@@ -16,7 +16,7 @@
 )
 
 ;; IPC directory
-(setq *mcp-ipc-dir* "C:/temp/")
+(if (not *mcp-ipc-dir*) (setq *mcp-ipc-dir* "C:/temp/")) ; the server sets it before every call
 (setq *mcp-version* "3.2")
 
 ;; -----------------------------------------------------------------------

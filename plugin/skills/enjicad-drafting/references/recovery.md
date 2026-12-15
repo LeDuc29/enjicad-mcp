@@ -2,7 +2,7 @@
 
 ## How a request travels
 
-The server writes a request file to `C:\temp`, sends `(mcp-dispatch-v3 "<id>")` to enjiCAD
+The server writes a request file to its IPC directory (`%LOCALAPPDATA%\enjicad-mcp\ipc`), sends `(mcp-dispatch-v3 "<id>")` to enjiCAD
 through COM, and waits for the dispatcher's result file. Two failure classes matter:
 
 1. **Refused before sending** — nothing reached the CAD, nothing changed, the next call is free.

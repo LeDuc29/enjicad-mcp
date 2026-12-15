@@ -10,7 +10,7 @@ MCP server cho **enjiCAD** — để Claude (hoặc bất kỳ MCP client nào) 
 
 ```
 Claude / MCP client ──stdio──► enjicad-mcp (Python)
-                                 │  ghi yêu cầu JSON vào C:\temp
+                                 │  ghi yêu cầu JSON vào %LOCALAPPDATA%\enjicad-mcp\ipc
                                  │  gửi (mcp-dispatch-v3 "<id>") qua COM: Gcad.Application → SendCommand
                                  ▼
                                enjiCAD ── mcp_dispatch.lsp (tự nạp) thực thi, ghi kết quả JSON
@@ -89,7 +89,9 @@ Khởi động lại Claude, mở enjiCAD với một bản vẽ, rồi thử: *
 | `ENJICAD_MCP_TRANSPORT` | `com` | `com` (enjiCAD, GstarCAD, AutoCAD) · `legacy` (gõ phím, chỉ AutoCAD LT) · `worker` |
 | `ENJICAD_MCP_COM_PROGID` | `Gcad.Application,GStarCAD.Application,AutoCAD.Application` | ProgID COM thử lần lượt |
 | `ENJICAD_MCP_TITLE_KEYWORDS` | `autocad,enjicad,gstarcad` | Từ khóa nhận diện cửa sổ CAD |
-| `ENJICAD_MCP_IPC_DIR` | `C:/temp` | Thư mục trao đổi file với LISP |
+| `ENJICAD_MCP_IPC_DIR` | `%LOCALAPPDATA%\enjicad-mcp\ipc` | Thư mục trao đổi file với LISP (riêng từng user; chỉ ký tự ASCII). Server báo cho LISP đường dẫn này ở mỗi lệnh |
+| `ENJICAD_MCP_ALLOW_EXECUTE_LISP` | tắt | Đặt `1` để bật `system.execute_lisp` (chạy AutoLISP tùy ý) |
+| `ENJICAD_MCP_ALLOW_JOB` | tắt | Đặt `1` để bật `system.job` (khởi chạy AutoCAD LT; enjiCAD không cần) |
 | `ENJICAD_MCP_IPC_TIMEOUT` | `30` | Giây chờ mỗi lệnh (plot/LISP dài: `ENJICAD_MCP_IPC_LONG_TIMEOUT`, 120) |
 | `ENJICAD_MCP_PID` | — | Chọn tiến trình khi mở nhiều enjiCAD cùng lúc |
 
@@ -99,9 +101,10 @@ Tên `AUTOCAD_MCP_*` của bản gốc vẫn dùng được.
 
 - `drawing.create` mở tab mới, **không** đụng bản vẽ hiện tại. `drawing.clear` **xóa toàn bộ** đối tượng của bản vẽ đang mở — chỉ dùng khi thật sự muốn.
 - Nếu enjiCAD đang chạy một lệnh hoặc có hộp thoại mở, server **từ chối** gửi lệnh (`AUTOCAD_COMMAND_ACTIVE` / `AUTOCAD_MODAL_DIALOG_OPEN`) thay vì treo. Bấm Esc / đóng hộp thoại rồi thử lại.
-- Lệnh bị hủy hoặc hết giờ để lại dấu vết trong `C:\temp\pcad-pending.json`; xem bằng `system` `desktop`, rồi xác nhận bằng `system` `acknowledge` với `request_id` — server không tự chạy lại lệnh.
+- Lệnh bị hủy hoặc hết giờ để lại dấu vết trong `pcad-pending.json` ở thư mục IPC; xem bằng `system` `desktop`, rồi xác nhận bằng `system` `acknowledge` với `request_id` — server không tự chạy lại lệnh.
 - `drawing.undo` hoàn tác **lần thay đổi gần nhất** mà server thực hiện trong bản vẽ đang mở (bỏ qua các lệnh chỉ đọc). `redo` chỉ dùng được ngay sau `undo`.
-- `execute_lisp` chạy AutoLISP tùy ý trong enjiCAD — chỉ nên cho phép khi bạn tin tưởng yêu cầu.
+- `execute_lisp` chạy AutoLISP tùy ý trong enjiCAD (đọc/ghi/xóa file với quyền của bạn). **Mặc định tắt trong bản này**; chỉ bật bằng `ENJICAD_MCP_ALLOW_EXECUTE_LISP=1` khi tin tưởng yêu cầu. `system.job` (khởi chạy tiến trình AutoCAD LT) cũng tắt mặc định.
+- Thư mục IPC mặc định nằm trong `%LOCALAPPDATA%` của từng user thay vì `C:\temp` dùng chung, để user khác trên máy không chèn lệnh hay đọc kết quả được.
 
 ## Kiểm thử
 
